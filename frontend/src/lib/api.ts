@@ -149,3 +149,13 @@ export const api = {
       return r.blob()
     }),
 }
+
+/** Hosted: one ad in this screen's playlist. Videos play to the end (duration_s null). */
+export interface AdItem {
+  id: string
+  type: 'video' | 'image'
+  url: string
+  duration_s: number | null
+}
+
+export const playlist = () => fetch('/api/playlist', { headers: headers() }).then(json<{ screen: string; items: AdItem[] }>)

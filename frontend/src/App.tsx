@@ -2,17 +2,25 @@
  * Kiosk flow (Milestone 2, MockEngine unless the backend was started with --real):
  * attract -> catalog + tray (Women/Men switch in the catalog) -> camera (outline, 3-2-1) -> generating -> result + QR.
  * Any screen except attract and generating returns to attract after `idle_reset_s` without a touch.
+ *
+ * Hosted (Vercel) adds ad mode: the ads play while nobody is in front (step 'ads'); standing close
+ * or a touch wakes the kiosk; with nobody seen and no touch for PRESENCE.awayS seconds it goes back
+ * to the ads (never while a photo is being made), forgetting the outfit, the result and its QR.
+ * There the touch timer is used only if the camera or the pose model is unavailable.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { KioskFrame } from '@/components/KioskFrame'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useIdleReset } from '@/hooks/useIdleReset'
+import { usePresence } from '@/hooks/usePresence'
 import { t, type Lang } from '@/i18n/strings'
-import { ApiError, api, type GenerateResult, type KioskConfig, type Product } from '@/lib/api'
+import { ApiError, api, playlist, type AdItem, type GenerateResult, type KioskConfig, type Product } from '@/lib/api'
 import { needFor } from '@/lib/framing'
 import { warmUpPose } from '@/lib/pose'
+import { PRESENCE_DEBUG } from '@/lib/presence'
+import { Ads } from '@/screens/Ads'
 import { Attract } from '@/screens/Attract'
 import { Camera } from '@/screens/Camera'
 import { Catalog } from '@/screens/Catalog'
@@ -22,8 +30,10 @@ import { Result } from '@/screens/Result'
 import { Settings } from '@/screens/Settings'
 
 const MAIN_CLOTHES = ['top', 'outerwear', 'bottom', 'one_piece']
+/** Hosted: how often the screen fetches its settings, products and ads playlist. */
+const REFRESH_MS = 60000
 
-type Step = 'settings' | 'attract' | 'catalog' | 'camera' | 'generating' | 'result' | 'error'
+type Step = 'ads' | 'settings' | 'attract' | 'catalog' | 'camera' | 'generating' | 'result' | 'error'
 
 export default function App() {
   const [config, setConfig] = useState<KioskConfig | null>(null)
@@ -49,6 +59,17 @@ export default function App() {
   const [result, setResult] = useState<GenerateResult | null>(null)
   const [limitReached, setLimitReached] = useState(false)
   const [genDone, setGenDone] = useState(false)
+  const [ads, setAds] = useState<AdItem[]>([])
+  const stepRef = useRef(step)
+  stepRef.current = step
+
+  const loadAds = useCallback(
+    () =>
+      playlist()
+        .then((p) => setAds((old) => (JSON.stringify(old) === JSON.stringify(p.items) ? old : p.items)))
+        .catch(() => undefined), // keep playing what we have
+    [],
+  )
 
   useEffect(() => {
     Promise.all([api.config(), api.catalog()])
@@ -56,9 +77,34 @@ export default function App() {
         setConfig(c)
         setLang(c.default_language)
         setProducts(cat.products)
+        if (c.hosted && c.device) {
+          setStep('ads')
+          void loadAds()
+        }
       })
       .catch(() => setLoadError(true))
-  }, [])
+  }, [loadAds])
+
+  const adMode = !!config?.hosted && !!config.device
+
+  // Hosted: fetch settings, products and the playlist about once a minute. New settings and
+  // products wait until nobody is using the screen, so a visitor's choices never change under them.
+  const pending = useRef<{ config: KioskConfig; products: Product[] } | null>(null)
+  useEffect(() => {
+    if (!adMode) return
+    const id = setInterval(() => {
+      void loadAds()
+      Promise.all([api.config(), api.catalog()])
+        .then(([c, cat]) => {
+          if (stepRef.current === 'ads') {
+            setConfig(c)
+            setProducts(cat.products)
+          } else pending.current = { config: c, products: cat.products }
+        })
+        .catch(() => undefined)
+    }, REFRESH_MS)
+    return () => clearInterval(id)
+  }, [adMode, loadAds])
 
   const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo])
   useEffect(() => () => {
@@ -66,16 +112,39 @@ export default function App() {
   }, [photoUrl])
 
   const reset = useCallback(() => {
-    setStep('attract')
+    setStep(adMode ? 'ads' : 'attract')
     setSection('women')
     setOutfit([])
     setPhoto(null)
     setResult(null)
     setLimitReached(false)
-    if (config) setLang(config.default_language)
-  }, [config])
+    const fresh = pending.current
+    pending.current = null
+    if (fresh) {
+      setConfig(fresh.config)
+      setProducts(fresh.products)
+    }
+    const c = fresh?.config ?? config
+    if (c) setLang(c.default_language)
+  }, [config, adMode])
 
-  const idle = useIdleReset(step !== 'attract' && step !== 'generating' && step !== 'settings', config?.idle_reset_s ?? 60, reset)
+  const presence = usePresence({
+    enabled: adMode,
+    camera: config?.camera,
+    mode: step === 'ads' ? 'ads' : 'active',
+    hold: step === 'generating' || step === 'settings',
+    onWake: () => stepRef.current === 'ads' && setStep('attract'),
+    onAway: reset,
+  })
+
+  // The touch timer: on the PC as before; hosted only when presence detection cannot run.
+  const idle = useIdleReset(
+    adMode
+      ? presence.status === 'unavailable' && step !== 'ads' && step !== 'generating' && step !== 'settings'
+      : step !== 'attract' && step !== 'generating' && step !== 'settings',
+    config?.idle_reset_s ?? 60,
+    reset,
+  )
 
   async function generate(p: Blob) {
     setPhoto(p)
@@ -140,6 +209,10 @@ export default function App() {
 
   return (
     <KioskFrame>
+      {step === 'ads' && <Ads items={ads} lang={lang} onWake={() => setStep('attract')} />}
+      {adMode && PRESENCE_DEBUG && step !== 'camera' && (
+        <canvas ref={presence.debugCanvas} aria-hidden className="pointer-events-none absolute bottom-6 left-6 z-50 w-[320px] rounded-2xl shadow-xl" />
+      )}
       {step === 'attract' && <Attract {...common} images={marquee} onStart={() => setStep('catalog')} onSettings={() => setStep('settings')} />}
       {step === 'settings' && (
         <Settings

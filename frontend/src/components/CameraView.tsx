@@ -9,9 +9,11 @@
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 
-import { drawRotated, openCamera, rotatedSize, type CameraSettings, type OpenCamera } from '@/lib/camera'
+import { drawRotated, rotatedSize, type CameraSettings, type OpenCamera } from '@/lib/camera'
 import { assessFraming, autoCrop, type Framing, type FramingLimits, type Need, type Point, type Rect } from '@/lib/framing'
-import { getPoseLandmarker } from '@/lib/pose'
+import { getPoseLandmarker, poseTimestamp } from '@/lib/pose'
+import { notePoses } from '@/lib/presence'
+import { acquireCamera } from '@/lib/sharedCamera'
 import type { PoseLandmarker } from '@mediapipe/tasks-vision'
 
 export const OUT_W = 1024
@@ -60,7 +62,6 @@ export const CameraView = forwardRef<CameraViewHandle, CameraViewProps>(function
     target: { x: 0, y: 0, w: 1, h: 1 } as Rect,
     shown: null as Rect | null,
     framing: null as Framing | null,
-    lastTs: 0,
     streak: { ok: false, n: 0 },
   })
   const props = useRef({ camera, limits, need, debug, onFraming })
@@ -68,7 +69,6 @@ export const CameraView = forwardRef<CameraViewHandle, CameraViewProps>(function
 
   // Camera stream (reopened when the device changes).
   useEffect(() => {
-    let stream: MediaStream | null = null
     let cancelled = false
     setReady(false)
     onStatus?.('loading')
@@ -76,10 +76,10 @@ export const CameraView = forwardRef<CameraViewHandle, CameraViewProps>(function
       onStatus?.('failed')
       return
     }
-    openCamera(camera)
+    const lease = acquireCamera(camera)
+    lease.camera
       .then((cam) => {
-        if (cancelled) return cam.stream.getTracks().forEach((tr) => tr.stop())
-        stream = cam.stream
+        if (cancelled) return
         const v = videoRef.current!
         v.srcObject = cam.stream
         v.onloadedmetadata = () => {
@@ -92,7 +92,7 @@ export const CameraView = forwardRef<CameraViewHandle, CameraViewProps>(function
       .catch(() => !cancelled && onStatus?.('failed'))
     return () => {
       cancelled = true
-      stream?.getTracks().forEach((tr) => tr.stop())
+      lease.release()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera.device_id, camera.device_label])
@@ -129,10 +129,9 @@ export const CameraView = forwardRef<CameraViewHandle, CameraViewProps>(function
     const small = detectCanvas(Math.round(fw * scale), Math.round(fh * scale))
     drawRotated(small.getContext('2d')!, v, cam.rotation)
     const L = live.current
-    const ts = Math.max(performance.now(), L.lastTs + 1)
-    L.lastTs = ts
-    const poses = pl.detectForVideo(small, ts).landmarks as Point[][]
+    const poses = pl.detectForVideo(small, poseTimestamp()).landmarks as Point[][]
     L.poses = poses
+    notePoses(poses, fw / fh) // the hosted kiosk's presence check reuses this detection
     L.target = autoCrop(fw, fh, poses.length === 1 ? poses[0] : null, nd, lim.min_visibility)
     return assessFraming(poses, L.target, nd, lim)
   }

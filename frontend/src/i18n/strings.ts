@@ -208,6 +208,10 @@ const strings = {
   },
 
   // common
+  // ads (hosted): the screen when the playlist is empty
+  'ads.stand': { uz: "Kiyib ko'rish uchun shu yerda turing", ru: 'Встаньте здесь, чтобы примерить', en: 'Stand here to try on' },
+  'ads.touch': { uz: 'yoki ekranga teging', ru: 'или коснитесь экрана', en: 'or touch the screen' },
+
   'idle.title': { uz: 'Hali shu yerdamisiz?', ru: 'Вы ещё здесь?', en: 'Are you still there?' },
   'idle.body': {
     uz: '{s} soniyadan keyin boshiga qaytamiz',

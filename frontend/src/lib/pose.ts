@@ -35,6 +35,14 @@ export function getPoseLandmarker(): Promise<PoseLandmarker> {
   return loading
 }
 
+/** One clock for every detectForVideo call: the landmarker refuses a timestamp that is not later
+ *  than the last one, and the camera screen and the presence check share one landmarker. */
+let lastTs = 0
+export function poseTimestamp(): number {
+  lastTs = Math.max(performance.now(), lastTs + 1)
+  return lastTs
+}
+
 let warming: Promise<void> | null = null
 
 /** Load the model and run one detection on a blank frame. Safe to call many times; failures are ignored
@@ -49,7 +57,7 @@ export function warmUpPose(): Promise<void> {
       c.width = 256
       c.height = 256
       c.getContext('2d')!.fillRect(0, 0, 256, 256)
-      pl.detectForVideo(c, performance.now())
+      pl.detectForVideo(c, poseTimestamp())
     } catch {
       warming = null
     }

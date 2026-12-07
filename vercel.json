@@ -37,6 +37,24 @@
   ],
   "headers": [
     {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "connect-src 'self' blob: data: https://*.public.blob.vercel-storage.com"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "connect-src 'self' blob: data: https://*.public.blob.vercel-storage.com"
+        }
+      ]
+    },
+    {
       "source": "/r/:token",
       "headers": [
         {
