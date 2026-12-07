@@ -28,11 +28,12 @@ export function Settings({
   lang: Lang
   onLang: (l: Lang) => void
   config: KioskConfig
-  onDone: (saved?: Pick<KioskConfig, 'camera' | 'framing'>) => void
+  onDone: (saved?: Pick<KioskConfig, 'camera' | 'framing' | 'ad_mode'>) => void
 }) {
   const view = useRef<CameraViewHandle>(null)
   const [camera, setCamera] = useState<CameraSettings>(config.camera)
   const [debug, setDebug] = useState(config.framing.debug_overlay)
+  const [adMode, setAdMode] = useState(!!config.ad_mode)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [opened, setOpened] = useState<{ label: string; deviceId: string; width: number; height: number } | null>(null)
   const [status, setStatus] = useState<'idle' | 'saved' | 'failed'>('idle')
@@ -74,6 +75,7 @@ export function Settings({
       const saved = await api.saveLocal({
         camera: { ...camera, device_id: opened?.deviceId ?? camera.device_id, device_label: opened?.label ?? camera.device_label },
         framing: { debug_overlay: debug },
+        ads: { enabled: adMode },
       })
       setStatus('saved')
       setTimeout(() => onDone(saved), 600)
@@ -147,6 +149,11 @@ export function Settings({
             />
           </Field>
 
+          {!config.hosted && (
+            <Field label={t('settings.adMode', lang)}>
+              <SegmentedControl aria-label={t('settings.adMode', lang)} value={adMode ? 'on' : 'off'} onValueChange={(v) => setAdMode(v === 'on')} options={onOff} />
+            </Field>
+          )}
           <Field label={t('settings.debug', lang)}>
             <SegmentedControl aria-label={t('settings.debug', lang)} value={debug ? 'on' : 'off'} onValueChange={(v) => setDebug(v === 'on')} options={onOff} />
           </Field>

@@ -173,19 +173,33 @@ def kiosk_config(request: Request) -> dict:
 
 @app.get("/api/playlist")
 def playlist(request: Request) -> dict:
-    """Hosted: the ads this screen plays while nobody is using it, in order. The kiosk fetches it
-    with its settings and products about once a minute. On the PC there are no ads (404)."""
-    if not CLOUD:
-        raise HTTPException(404, "Not Found")
+    """The ads this screen plays while nobody is using it, in order. The kiosk fetches it with its
+    settings and products about once a minute. Hosted: per screen (device key required). The PC is
+    one screen and plays every ad."""
     from app.ads import Ads
-    from app.db import get_db
-    screen = require_device(request)
-    items = [{"id": a["id"], "type": a["type"], "url": a["file_url"], "duration_s": a["duration_s"]}
-             for a in Ads(get_db()).for_screen(screen)]
+    from app.db import get_store_db
+    ads = Ads(get_store_db())
+    if CLOUD:
+        screen = require_device(request)
+        chosen = ads.for_screen(screen)
+    else:
+        screen, chosen = "pc", ads.list()
+    items = [{"id": a["id"], "type": a["type"], "url": a["file_url"], "duration_s": a["duration_s"]} for a in chosen]
     return {"screen": screen, "items": items}
 
 
-from app.admin import router as admin_router  # noqa: E402  (hosted only; 404 on the PC)
+@app.get("/media/{name:path}")
+def media_file(name: str):
+    """PC: uploaded product photos and ad files (data/media/). Names never change, so they may be
+    cached for good; video seeking works (range requests)."""
+    from app.media import local_path
+    f = None if CLOUD else local_path("/media/" + name)
+    if f is None:
+        raise HTTPException(404, "Not Found")
+    return FileResponse(f, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+from app.admin import router as admin_router  # noqa: E402
 
 app.include_router(admin_router)
 

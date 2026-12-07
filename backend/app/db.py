@@ -94,3 +94,21 @@ def get_db() -> Database:
         from app.config import path, settings
         _db = Database(database_url() if is_cloud() else path(settings()["catalog"]["db_path"]))
     return _db
+
+
+_store: Database | None = None
+STORE_FILE = "data/store.sqlite"
+
+
+def get_store_db() -> Database:
+    """The owner's data: products, ads, admin sign-in lockouts. Hosted: the same Postgres as the
+    rest. On the PC: its own file, data/store.sqlite (data/kiosk.sqlite already has a `products`
+    table of the old sample catalog, which the tests still use)."""
+    global _store
+    from app.cloud import is_cloud
+    if is_cloud():
+        return get_db()
+    if _store is None:
+        from app.config import path
+        _store = Database(path(STORE_FILE))
+    return _store

@@ -28,8 +28,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
         const s = (err.detail as { retry_after_s?: number })?.retry_after_s ?? 900
         setError(`Too many wrong passwords. Try again in ${Math.ceil(s / 60)} min.`)
       } else if (err instanceof ApiError && err.status === 401) setError('Wrong password.')
-      else if (err instanceof ApiError && err.status === 503) setError('The admin password is not set up on the server yet.')
-      else if (err instanceof ApiError && err.status === 404) setError('The admin panel works on the hosted version only, not on the kiosk PC.')
+      else if (err instanceof ApiError && err.status === 503) setError('The admin password is not set yet: put ADMIN_PASSWORD (at least 12 characters) in the .env file and restart the backend.')
       else setError('Could not sign in. Check the connection and try again.')
     } finally {
       setPending(false)

@@ -1,17 +1,17 @@
-"""One-time import: the sample products from samples/catalog.yaml into the hosted products table,
-with the cleaned-up photos from this PC, uploaded to Vercel Blob.
+r"""One-time import: the sample products from samples/catalog.yaml into the admin's products, with
+the cleaned-up photos from this PC.
 
-Run on the kiosk PC (from backend/), after Blob and Neon are connected to the Vercel project:
+On the PC (default): rows into data/store.sqlite, photos copied into data/media/. From backend/:
 
-    vercel link --project clothes-try-on                          # once, from the project root
-    vercel env pull .env.vercel --environment=production          # from the project root
-    .\\.venv\\Scripts\\python -m cli.import_products --dry-run      # shows what it would do
-    .\\.venv\\Scripts\\python -m cli.import_products                # imports
+    .\.venv\Scripts\python -m cli.import_products --dry-run      # shows what it would do
+    .\.venv\Scripts\python -m cli.import_products                # imports
 
-It reads DATABASE_URL and BLOB_READ_WRITE_TOKEN from ../.env.vercel (or --env-file).
+Hosted (--hosted): rows into the Postgres and photos to Vercel Blob, with DATABASE_URL and
+BLOB_READ_WRITE_TOKEN read from ../.env.vercel (or --env-file), pulled with `vercel env pull`.
+
 Photo: data/products/<id>.jpg (the prepped copy made by cli.prep_products) when it exists, else the
-original. The original from samples/products/ is uploaded too (original_photo_url).
-Safe to run again: products already in the table (same id) are skipped, nothing is duplicated.
+original. The original from samples/products/ is kept too (original_photo_url).
+Safe to run again: products already there (same id) are skipped, nothing is duplicated.
 Products keep the catalog order (upload order on the kiosk). Name: the kiosk's default language.
 """
 from __future__ import annotations
@@ -33,21 +33,29 @@ from app.config import ROOT, path, settings
 from app.db import Database
 
 
-def main(argv: list[str] | None = None, upload=put) -> int:
+def main(argv: list[str] | None = None, upload=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--env-file", default=str(ROOT / ".env.vercel"), help="file with DATABASE_URL and BLOB_READ_WRITE_TOKEN")
+    ap.add_argument("--hosted", action="store_true", help="import into the hosted Postgres and Vercel Blob")
+    ap.add_argument("--env-file", default=str(ROOT / ".env.vercel"), help="--hosted: file with DATABASE_URL and BLOB_READ_WRITE_TOKEN")
     ap.add_argument("--dry-run", action="store_true", help="list what would be imported, change nothing")
     args = ap.parse_args(argv)
 
-    if Path(args.env_file).exists():
-        load_dotenv(args.env_file, override=True)
-    url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
-    if not url:
-        print(f"DATABASE_URL not found (looked in {args.env_file} and the environment).")
-        return 1
-    if not args.dry_run and not os.environ.get("BLOB_READ_WRITE_TOKEN"):
-        print("BLOB_READ_WRITE_TOKEN not found: connect a Blob store to the project, then pull the env again.")
-        return 1
+    if args.hosted:
+        if Path(args.env_file).exists():
+            load_dotenv(args.env_file, override=True)
+        url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+        if not url:
+            print(f"DATABASE_URL not found (looked in {args.env_file} and the environment).")
+            return 1
+        if not args.dry_run and not os.environ.get("BLOB_READ_WRITE_TOKEN"):
+            print("BLOB_READ_WRITE_TOKEN not found: connect a Blob store to the project, then pull the env again.")
+            return 1
+        db = Database(url)
+        upload = upload or put
+    else:
+        from app.db import get_store_db
+        db = get_store_db()
+        upload = upload or _local_put
 
     s = settings()
     cfg = s["catalog"]
@@ -59,7 +67,7 @@ def main(argv: list[str] | None = None, upload=put) -> int:
 
     images = ProductImages()
     images.prepped_dir = path(cfg["prepped_dir"])
-    catalog = DbCatalog(Database(url))
+    catalog = DbCatalog(db)
     base = datetime.now(timezone.utc)
     added = skipped = missing = 0
     for i, p in enumerate(products):
@@ -89,6 +97,13 @@ def main(argv: list[str] | None = None, upload=put) -> int:
     verb = "would import" if args.dry_run else "imported"
     print(f"Done: {verb} {added}, already there {skipped}, without an image {missing}.")
     return 0
+
+
+def _local_put(pathname: str, data: bytes, content_type: str) -> str:
+    """PC: copy into data/media/<folder>/ (folder and name from the Blob-style pathname)."""
+    from app import media
+    folder, _, name = pathname.rpartition("/")
+    return media.put_bytes(folder, Path(name).stem, content_type, data)
 
 
 def _mime(f: Path) -> str:

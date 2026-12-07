@@ -1,4 +1,5 @@
-"""Admin panel API (hosted only): login, lockout, session, products, Blob token function.
+"""Admin panel API: hosted (login, lockout, session, products, ads, Blob token function) and
+on the PC (local files in data/media/, data/store.sqlite).
 
 Runs on SQLite, and on Postgres too when KIOSK_PG_TEST_URL is set (see test_hosted.py).
 No real Blob calls: deleting files is replaced by a recorder.
@@ -62,15 +63,6 @@ NEW = {"name": "Linen shirt", "category": "top", "gender": "men", "type": "shirt
 
 
 # ---- local mode: nothing there ----
-
-def test_admin_api_does_not_exist_on_the_pc(monkeypatch):
-    monkeypatch.delenv("KIOSK_MODE", raising=False)
-    monkeypatch.delenv("VERCEL", raising=False)
-    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
-    c = TestClient(main.app, base_url="https://testserver")
-    assert c.post("/api/admin/login", json={"password": PASSWORD}, headers=H).status_code == 404
-    assert c.get("/api/admin/products", headers=H).status_code == 404
-
 
 # ---- login ----
 
@@ -331,11 +323,6 @@ def test_each_screen_gets_its_own_playlist(api):
     assert lobby["items"][1] == {"id": lobby_only["id"], "type": "video", "url": VIDEO, "duration_s": None}
 
 
-def test_playlist_does_not_exist_on_the_pc(monkeypatch):
-    monkeypatch.setattr(main, "CLOUD", False)
-    assert TestClient(main.app).get("/api/playlist", headers=LOBBY).status_code == 404
-
-
 def test_parallel_ad_creates_get_distinct_positions(api, any_db):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -363,3 +350,108 @@ def test_vercel_page_policies():
     assert {"source": "/admin", "destination": "/admin.html"} in cfg["rewrites"]
     excluded = cfg["functions"]["api/index.py"]["excludeFiles"]
     assert "node_modules/**" in excluded and "api/blob-upload.js" in excluded
+
+
+# ---- on the PC: data/store.sqlite and data/media/ ----
+
+JPEG = bytes.fromhex("ffd8ffe0") + b"0" * 2000
+MP4 = bytes.fromhex("00000018") + b"ftypmp42" + b"1" * 5000
+
+
+@pytest.fixture
+def pc(monkeypatch, tmp_path):
+    """The PC: no KIOSK_MODE, its own store database and media folder (both in tmp)."""
+    import app.media as media
+    monkeypatch.delenv("KIOSK_MODE", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    monkeypatch.setattr(main, "CLOUD", False)
+    monkeypatch.setattr(dbmod, "_store", dbmod.Database(tmp_path / "store.sqlite"))
+    monkeypatch.setattr(media, "media_root", lambda: tmp_path / "media")
+    c = TestClient(main.app)
+    signed_in(c)
+    return c
+
+
+def up(c, folder, data, ctype, name="x"):
+    return c.post("/api/admin/upload", params={"folder": folder, "name": name}, headers=H,
+                  files={"file": (name, data, ctype)})
+
+
+def test_pc_admin_works_and_cookie_is_not_secure(pc, monkeypatch):
+    c = TestClient(main.app)
+    r = login(c)
+    assert r.status_code == 200
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "secure" not in cookie   # plain http on the PC
+    assert c.get("/api/admin/meta", headers=H).json()["storage"] == "local"
+
+
+def test_pc_upload_and_serve(pc):
+    r = up(pc, "products", JPEG, "image/jpeg", "Blue coat!")
+    assert r.status_code == 200, r.text
+    url = r.json()["url"]
+    assert url.startswith("/media/products/Blue-coat-") and url.endswith(".jpg")
+    got = pc.get(url)
+    assert got.status_code == 200 and got.content == JPEG and "immutable" in got.headers["cache-control"]
+    v = up(pc, "ads", MP4, "video/mp4").json()["url"]
+    part = pc.get(v, headers={"Range": "bytes=0-9"})
+    assert part.status_code == 206 and part.content == MP4[:10]                      # video seeking works
+
+
+def test_pc_upload_refusals(pc, monkeypatch):
+    import app.media as media
+    assert up(pc, "products", MP4, "video/mp4").status_code == 422                     # no videos for products
+    assert up(pc, "products", b"GIF89a" + b"0" * 100, "image/jpeg").status_code == 422  # not what it says
+    assert up(pc, "../etc", JPEG, "image/jpeg").status_code == 422
+    monkeypatch.setitem(media.RULES, "ads", (media.IMAGE_TYPES | media.VIDEO_TYPES, 1000))
+    assert up(pc, "ads", MP4, "video/mp4").status_code == 422                          # too large
+    assert not list((media.media_root() / "ads").glob("*")) if (media.media_root() / "ads").exists() else True
+    assert TestClient(main.app).post("/api/admin/upload", params={"folder": "ads"}, headers=H,
+                                     files={"file": ("x", JPEG, "image/jpeg")}).status_code == 401
+
+
+def test_pc_media_never_leaves_its_folder(pc, tmp_path):
+    (tmp_path / "secret.txt").write_text("no")
+    for bad in ("/media/../secret.txt", "/media/products/..%2F..%2Fsecret.txt", "/media/secret.txt", "/media/products/"):
+        assert pc.get(bad).status_code == 404, bad
+
+
+def test_pc_product_flow(pc, monkeypatch):
+    photo = up(pc, "products", JPEG, "image/jpeg").json()["url"]
+    original = up(pc, "products/originals", JPEG, "image/jpeg").json()["url"]
+    assert pc.post("/api/admin/products", headers=H, json={"category": "top", "gender": "women", "photo_url": "https://evil.example/a.jpg"}).status_code == 422
+    made = pc.post("/api/admin/products", headers=H, json={"category": "top", "gender": "women", "name": "Coat",
+                                                            "photo_url": photo, "original_photo_url": original}).json()
+    monkeypatch.setenv("KIOSK_CATALOG", "admin")
+    monkeypatch.setattr(main, "_catalog", None, raising=False)
+    from app.catalog import get_catalog
+    monkeypatch.setattr(main, "catalog", get_catalog)
+    shown = pc.get("/api/catalog").json()["products"]
+    assert [p["id"] for p in shown] == [made["id"]] and shown[0]["image_url"] == photo
+    assert get_catalog().image_file(get_catalog().get_product(made["id"])).read_bytes() == JPEG   # for the AI call
+    assert pc.delete(f"/api/admin/products/{made['id']}", headers=H).status_code == 200
+    assert pc.get(photo).status_code == 404 and pc.get(original).status_code == 404              # files deleted
+
+
+def test_pc_playlist_plays_every_ad(pc):
+    v = up(pc, "ads", MP4, "video/mp4").json()["url"]
+    i = up(pc, "ads", JPEG, "image/jpeg").json()["url"]
+    a = pc.post("/api/admin/ads", headers=H, json={"type": "video", "file_url": v, "screens": ["lobby"]}).json()
+    assert a["screens"] == []                                     # the PC is one screen
+    pc.post("/api/admin/ads", headers=H, json={"type": "image", "file_url": i, "duration_s": 5})
+    items = TestClient(main.app).get("/api/playlist").json()["items"]        # no device key on the PC
+    assert [x["type"] for x in items] == ["video", "image"] and items[1]["duration_s"] == 5
+    assert pc.delete(f"/api/admin/ads/{a['id']}", headers=H).status_code == 200 and pc.get(v).status_code == 404
+
+
+def test_pc_ad_mode_is_a_setting_off_by_default(monkeypatch, tmp_path):
+    import app.kiosk_local as kl
+    monkeypatch.delenv("KIOSK_MODE", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(kl, "path", lambda rel: tmp_path / rel)
+    assert kl.camera_and_framing()["ad_mode"] is False
+    body = kl.KioskLocal(camera=kl.CameraLocal(), framing=kl.FramingLocal(), ads=kl.AdsLocal(enabled=True))
+    assert kl.save_local(body)["ad_mode"] is True
+    old = kl.KioskLocal.model_validate({"camera": {}, "framing": {}})        # an older screen without the switch
+    assert kl.save_local(old)["ad_mode"] is False

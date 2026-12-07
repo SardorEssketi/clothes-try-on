@@ -10,7 +10,7 @@ import hashlib
 import json
 import secrets
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -39,8 +39,15 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS products (
 FIELDS = ("name", "category", "gender", "type", "photo_url", "original_photo_url", "colours", "sizes", "visible")
 
 
+_last = datetime.min.replace(tzinfo=timezone.utc)
+
+
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    """Creation time, strictly later than the last one made here: two products added within one
+    clock tick still keep the order they were added in (the kiosk lists them by it)."""
+    global _last
+    _last = max(datetime.now(timezone.utc), _last + timedelta(microseconds=1))
+    return _last.isoformat()
 
 
 def _list_in(v: Any) -> str | None:
@@ -99,14 +106,19 @@ class DbCatalog(CatalogAdapter):
         return self._product(r) if r else None
 
     def has_image(self, product: Product) -> bool:
-        return is_blob_url(product.image_path)
+        from app.media import local_path
+        return is_blob_url(product.image_path) or local_path(product.image_path) is not None
 
     def image_url(self, product: Product) -> str:
         return product.image_path
 
     def image_file(self, product: Product) -> Path | None:
-        """The photo for the try-on call: downloaded from Blob once, then reused."""
+        """The photo for the try-on call: on the PC the file in data/media/; hosted, downloaded from
+        Blob once, then reused."""
+        from app.media import local_path
         url = product.image_path
+        if (f := local_path(url)) is not None:
+            return f
         if not is_blob_url(url):
             return None
         f = self.cache_dir / (hashlib.sha256(url.encode()).hexdigest()[:32] + ".img")

@@ -1,14 +1,17 @@
-"""Admin panel API (hosted mode only): one owner, one password.
+"""Admin panel API: one owner, one password. On the PC and hosted.
 
 Login: the password from env ADMIN_PASSWORD, compared in constant time. After 5 wrong tries from
 one address that address is locked out for 15 minutes (counted in the database, so it holds across
-serverless instances). A correct login sets a session cookie: HttpOnly, Secure, SameSite=Strict,
-12 hours, signed with a key derived from ADMIN_PASSWORD (changing the password signs everyone out).
+serverless instances). A correct login sets a session cookie: HttpOnly, SameSite=Strict (and Secure
+when hosted: the PC is plain http on localhost or the shop Wi-Fi), 12 hours, signed with a key derived from ADMIN_PASSWORD (changing the password signs everyone out).
 api/blob-upload.js checks the same cookie before it lets the browser upload a file to Blob.
 
 Every admin endpoint checks the session, and also needs the header X-Admin-Request: 1 (a page on
 another site cannot send it without a CORS preflight, which this server refuses), on top of
-SameSite=Strict. On the PC (local mode) the whole admin API answers 404: nothing changes there.
+SameSite=Strict.
+
+Where things are kept: hosted, Postgres and Vercel Blob (the browser uploads straight to Blob); on
+the PC, data/store.sqlite and data/media/ (the browser uploads to POST /api/admin/upload).
 """
 from __future__ import annotations
 
@@ -19,12 +22,12 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
-from app.blobstore import is_blob_url
 from app.cloud import device_keys, is_cloud
-from app.db import get_db
+from app.db import get_store_db
+from app.media import is_file_url
 
 COOKIE = "kiosk_admin"
 SESSION_S = 12 * 3600
@@ -89,7 +92,7 @@ def _now() -> datetime:
 
 def locked_for(ip: str) -> int:
     """Seconds this address is still locked out (0 = may try)."""
-    with get_db().connect() as c:
+    with get_store_db().connect() as c:
         c.create_table(LOCKOUT_SCHEMA)
         r = c.execute("SELECT locked_until FROM admin_logins WHERE ip = ?", (ip,)).fetchone()
     if not r or not r["locked_until"]:
@@ -100,7 +103,7 @@ def locked_for(ip: str) -> int:
 
 def record_failure(ip: str) -> int:
     """Count a wrong password; returns the lock time started (0 if not locked yet)."""
-    with get_db().connect() as c:
+    with get_store_db().connect() as c:
         c.create_table(LOCKOUT_SCHEMA)
         c.lock(ADMIN_LOCK)
         r = c.execute("SELECT failures, locked_until FROM admin_logins WHERE ip = ?", (ip,)).fetchone()
@@ -115,17 +118,12 @@ def record_failure(ip: str) -> int:
 
 
 def clear_failures(ip: str) -> None:
-    with get_db().connect() as c:
+    with get_store_db().connect() as c:
         c.create_table(LOCKOUT_SCHEMA)
         c.execute("DELETE FROM admin_logins WHERE ip = ?", (ip,))
 
 
 # ---- guards ----
-
-def hosted_only() -> None:
-    if not is_cloud():
-        raise HTTPException(404, "Not Found")
-
 
 def same_site_request(request: Request) -> None:
     if request.headers.get("x-admin-request") != "1":
@@ -133,7 +131,6 @@ def same_site_request(request: Request) -> None:
 
 
 def require_admin(request: Request) -> None:
-    hosted_only()
     same_site_request(request)
     if not session_ok(request.cookies.get(COOKIE)):
         raise HTTPException(401, "not signed in")
@@ -145,7 +142,7 @@ class LoginBody(BaseModel):
     password: str = Field(max_length=500)
 
 
-@router.post("/login", dependencies=[Depends(hosted_only), Depends(same_site_request)])
+@router.post("/login", dependencies=[Depends(same_site_request)])
 def login(body: LoginBody, request: Request, response: Response) -> dict:
     if len(_password()) < MIN_PASSWORD:
         raise HTTPException(503, f"ADMIN_PASSWORD is not set (or shorter than {MIN_PASSWORD} characters)")
@@ -159,14 +156,14 @@ def login(body: LoginBody, request: Request, response: Response) -> dict:
             raise HTTPException(429, {"message": "too many wrong passwords", "retry_after_s": started})
         raise HTTPException(401, "wrong password")
     clear_failures(ip)
-    response.set_cookie(COOKIE, make_session(), max_age=SESSION_S, httponly=True, secure=True,
+    response.set_cookie(COOKIE, make_session(), max_age=SESSION_S, httponly=True, secure=is_cloud(),
                         samesite="strict", path="/")
     return {"ok": True}
 
 
-@router.post("/logout", dependencies=[Depends(hosted_only), Depends(same_site_request)])
+@router.post("/logout", dependencies=[Depends(same_site_request)])
 def logout(response: Response) -> dict:
-    response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    response.delete_cookie(COOKIE, path="/", secure=is_cloud(), httponly=True, samesite="strict")
     return {"ok": True}
 
 
@@ -187,7 +184,10 @@ def meta() -> dict:
     from app.main import _tab_position, rules
     slots = [{"id": s.id, "labels": s.labels} for s in sorted(rules().slots.values(), key=_tab_position)]
     return {"categories": slots, "genders": ["women", "men", "unisex"], "screens": screens(),
-            "types": type_suggestions(), "blob": bool(os.environ.get("BLOB_READ_WRITE_TOKEN"))}
+            "types": type_suggestions(),
+            # Where uploads go, and whether they can: hosted needs the Blob store connected.
+            "storage": "blob" if is_cloud() else "local",
+            "blob": bool(os.environ.get("BLOB_READ_WRITE_TOKEN")) if is_cloud() else True}
 
 
 def type_suggestions() -> dict[str, list[str]]:
@@ -208,8 +208,8 @@ def type_suggestions() -> dict[str, list[str]]:
 # ---- products ----
 
 def _catalog():
-    from app.main import catalog
-    return catalog()
+    from app.catalog.db_catalog import DbCatalog
+    return DbCatalog(get_store_db())
 
 
 def _category_ids() -> set[str]:
@@ -233,8 +233,8 @@ def _valid_gender(v: str | None) -> str | None:
 
 
 def _valid_blob(v: str | None) -> str | None:
-    if v and not is_blob_url(v):
-        raise ValueError("must be a Vercel Blob URL")
+    if v and not is_file_url(v):
+        raise ValueError("must be an uploaded file (Vercel Blob hosted, /media/ on the PC)")
     return v or None
 
 
@@ -312,12 +312,12 @@ def _check_category(category: str | None) -> None:
 
 
 def delete_files(urls: list[str | None]) -> None:
-    """Delete Blob files; a failure is logged, never shown as a failed delete (the row is gone)."""
-    from app import blobstore
+    """Delete stored files; a failure is logged, never shown as a failed delete (the row is gone)."""
+    from app import media
     try:
-        blobstore.delete(urls)
+        media.delete(urls)
     except Exception as e:                                 # noqa: BLE001
-        print(f"[admin] could not delete blob files: {type(e).__name__}")
+        print(f"[admin] could not delete files: {type(e).__name__}")
 
 
 @router.get("/products", dependencies=[Depends(require_admin)])
@@ -361,11 +361,13 @@ def delete_product(product_id: str) -> dict:
 
 def _ads():
     from app.ads import Ads
-    return Ads(get_db())
+    return Ads(get_store_db())
 
 
 def _check_screens(screens: list[str] | None) -> list[str]:
-    """Screen codes from KIOSK_DEVICES; empty = every screen."""
+    """Screen codes from KIOSK_DEVICES; empty = every screen. The PC is one screen: always empty."""
+    if not is_cloud():
+        return []
     chosen = sorted(set(screens or []))
     unknown = set(chosen) - set(device_keys())
     if unknown:
@@ -399,8 +401,8 @@ class AdIn(BaseModel):
     @field_validator("file_url")
     @classmethod
     def _blob(cls, v):
-        if not is_blob_url(v):
-            raise ValueError("must be a Vercel Blob URL")
+        if not is_file_url(v):
+            raise ValueError("must be an uploaded file (Vercel Blob hosted, /media/ on the PC)")
         return v
 
 
@@ -448,3 +450,18 @@ def delete_ad(ad_id: str) -> dict:
         raise HTTPException(404, "unknown ad")
     delete_files([row["file_url"]])
     return {"ok": True, "deleted": ad_id}
+
+
+# ---- uploads on the PC (hosted: the browser uploads straight to Blob, api/blob-upload.js) ----
+
+@router.post("/upload", dependencies=[Depends(require_admin)])
+def upload(request: Request, folder: str, name: str = "file", file: UploadFile = File(...)) -> dict:
+    """One product photo or ad file into data/media/. Type checked by its first bytes, size by
+    counting while copying (15 MB images, 100 MB videos)."""
+    if is_cloud():
+        raise HTTPException(404, "Not Found")
+    from app import media
+    try:
+        return {"url": media.save(folder, name, file.content_type or "", file.file)}
+    except media.Refused as e:
+        raise HTTPException(422, str(e)) from None

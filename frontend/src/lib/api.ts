@@ -23,6 +23,8 @@ export interface KioskConfig {
   engine: 'mock' | 'openai'
   /** True when the backend runs hosted (Vercel): every screen then needs a device key. */
   hosted?: boolean
+  /** Ads while nobody is there (hosted: always; on the PC: the switch in the settings screen). */
+  ad_mode?: boolean
   /** Hosted: this screen's device code (null when the screen has no valid key). Local kiosk: null. */
   device?: string | null
   currency: string
@@ -137,12 +139,12 @@ export const api = {
     form.append('outfit', JSON.stringify(outfit))
     return fetch('/api/generate', { method: 'POST', body: form, headers: headers() }).then(json<GenerateResult>)
   },
-  saveLocal: (body: { camera: CameraSettings; framing: { debug_overlay: boolean } }) =>
+  saveLocal: (body: { camera: CameraSettings; framing: { debug_overlay: boolean }; ads: { enabled: boolean } }) =>
     fetch('/api/kiosk/local', {
       method: 'PUT',
       headers: headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
-    }).then(json<{ camera: CameraSettings; framing: FramingSettings }>),
+    }).then(json<{ camera: CameraSettings; framing: FramingSettings; ad_mode: boolean }>),
   testPhoto: (name: 'man' | 'woman') =>
     fetch(`/api/dev/test-photo/${name}`, { headers: headers() }).then((r) => {
       if (!r.ok) throw new ApiError(r.status, 'no test photo')

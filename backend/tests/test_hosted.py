@@ -312,7 +312,7 @@ def test_import_products_is_idempotent(any_db, monkeypatch, tmp_path, capsys):
         uploads.append((pathname, mime, len(data)))
         return blob_url(pathname.replace("/", "_"))
 
-    args = ["--env-file", str(tmp_path / "none.env")]
+    args = ["--hosted", "--env-file", str(tmp_path / "none.env")]
     assert import_products.main(args + ["--dry-run"], upload=fake_upload) == 0
     assert uploads == [] and DbCatalog(any_db).list_all() == []
     assert import_products.main(args, upload=fake_upload) == 0
@@ -332,4 +332,4 @@ def test_import_needs_the_blob_token(any_db, monkeypatch, tmp_path):
     from cli import import_products
     monkeypatch.setenv("DATABASE_URL", str(any_db.target))
     monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
-    assert import_products.main(["--env-file", str(tmp_path / "none.env")], upload=None) == 1
+    assert import_products.main(["--hosted", "--env-file", str(tmp_path / "none.env")], upload=None) == 1

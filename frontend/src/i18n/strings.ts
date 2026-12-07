@@ -224,6 +224,7 @@ const strings = {
   'settings.camera': { uz: 'Kamera', ru: 'Камера', en: 'Camera' },
   'settings.rotation': { uz: 'Burilish', ru: 'Поворот', en: 'Rotation' },
   'settings.mirror': { uz: "Ko'zgu ko'rinishi", ru: 'Зеркальный предпросмотр', en: 'Mirror preview' },
+  'settings.adMode': { uz: "Reklama rejimi (hech kim yo'q paytda)", ru: 'Режим рекламы (когда никого нет)', en: 'Ad mode (when nobody is there)' },
   'settings.debug': { uz: 'Diagnostika qatlami', ru: 'Отладочный слой', en: 'Debug overlay' },
   'settings.on': { uz: 'Yoq', ru: 'Вкл', en: 'On' },
   'settings.off': { uz: "O'chiq", ru: 'Выкл', en: 'Off' },

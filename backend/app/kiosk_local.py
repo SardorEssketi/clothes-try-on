@@ -28,9 +28,14 @@ class FramingLocal(BaseModel):
     debug_overlay: bool = False
 
 
+class AdsLocal(BaseModel):
+    enabled: bool = False           # PC: ad mode (ads while nobody is there); hosted: always on
+
+
 class KioskLocal(BaseModel):
     camera: CameraLocal
     framing: FramingLocal
+    ads: AdsLocal = AdsLocal()
 
 
 def _device_table(c) -> None:
@@ -64,7 +69,8 @@ def camera_and_framing(device: str | None = None) -> dict[str, Any]:
     local = _local(device)
     camera = {**s["camera"], **local.get("camera", {})}
     framing = {**s["framing"], **local.get("framing", {})}
-    return {"camera": camera, "framing": framing}
+    ad_mode = True if is_cloud() else bool(local.get("ads", {}).get("enabled", False))
+    return {"camera": camera, "framing": framing, "ad_mode": ad_mode}
 
 
 def save_local(data: KioskLocal, device: str | None = None) -> dict[str, Any]:

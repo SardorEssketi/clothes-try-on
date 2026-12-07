@@ -77,15 +77,17 @@ export default function App() {
         setConfig(c)
         setLang(c.default_language)
         setProducts(cat.products)
-        if (c.hosted && c.device) {
-          setStep('ads')
-          void loadAds()
-        }
+        if (c.hosted ? !!c.device : !!c.ad_mode) setStep('ads')
       })
       .catch(() => setLoadError(true))
   }, [loadAds])
 
-  const adMode = !!config?.hosted && !!config.device
+  // Hosted: every registered screen. PC: when switched on in the settings screen.
+  const adMode = config?.hosted ? !!config.device : !!config?.ad_mode
+  useEffect(() => {
+    if (adMode) void loadAds()
+    else if (stepRef.current === 'ads') setStep('attract') // switched off in the settings
+  }, [adMode, loadAds])
 
   // Hosted: fetch settings, products and the playlist about once a minute. New settings and
   // products wait until nobody is using the screen, so a visitor's choices never change under them.

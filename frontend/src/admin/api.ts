@@ -8,7 +8,10 @@ export type Meta = {
   screens: string[]
   /** Suggested product types per category. */
   types: Record<string, string[]>
+  /** Uploads can be made (hosted: the Blob store is connected; on the PC: always). */
   blob: boolean
+  /** Where uploads go: Vercel Blob (hosted) or data/media/ on the PC. */
+  storage: 'blob' | 'local'
 }
 export type Gender = 'women' | 'men' | 'unisex'
 export type AdminProduct = {
@@ -36,6 +39,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Where uploadFile sends files; set from the server's meta. */
+let storage: Meta['storage'] = 'local'
+
 /** Called when any request finds the session gone (the app shows the login page). */
 let onSignedOut: () => void = () => {}
 export const setSignedOutHandler = (f: () => void) => {
@@ -61,7 +67,11 @@ export const admin = {
   login: (password: string) => call<{ ok: true }>('POST', '/api/admin/login', { password }),
   logout: () => call<{ ok: true }>('POST', '/api/admin/logout'),
   session: () => call<{ ok: true }>('GET', '/api/admin/session'),
-  meta: () => call<Meta>('GET', '/api/admin/meta'),
+  meta: () =>
+    call<Meta>('GET', '/api/admin/meta').then((m) => {
+      storage = m.storage
+      return m
+    }),
   products: (q: { category?: string; gender?: string } = {}) => {
     const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])
     return call<{ products: AdminProduct[] }>('GET', `/api/admin/products${p.size ? `?${p}` : ''}`)
@@ -85,6 +95,7 @@ export async function uploadFile(
 ): Promise<string> {
   const ext = EXT[file.type] ?? 'bin'
   const safe = baseName.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'file'
+  if (storage === 'local') return uploadToPc(file, folder, safe, ext, onProgress)
   const blob = await upload(`${folder}/${safe}.${ext}`, file, {
     access: 'public',
     handleUploadUrl: '/api/blob-upload',
@@ -94,6 +105,31 @@ export async function uploadFile(
     onUploadProgress: onProgress ? (e) => onProgress(e.percentage) : undefined,
   })
   return blob.url
+}
+
+/** On the PC: one multipart POST to the backend, which stores the file in data/media/. */
+function uploadToPc(file: Blob, folder: string, name: string, ext: string, onProgress?: (percent: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', `/api/admin/upload?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`)
+    x.setRequestHeader('X-Admin-Request', '1')
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.((e.loaded / e.total) * 100)
+    x.onload = () => {
+      let data: { url?: string; detail?: unknown } = {}
+      try {
+        data = JSON.parse(x.responseText)
+      } catch {
+        /* not JSON */
+      }
+      if (x.status === 200 && data.url) return resolve(data.url)
+      if (x.status === 401) onSignedOut()
+      reject(new ApiError(x.status, data.detail ?? x.statusText))
+    }
+    x.onerror = () => reject(new Error('network error'))
+    const form = new FormData()
+    form.append('file', file, `${name}.${ext}`)
+    x.send(form)
+  })
 }
 
 export type Ad = {

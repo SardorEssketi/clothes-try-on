@@ -68,6 +68,9 @@ export function usePresence({
     }
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    // Switched on just now (or the camera changed): the away timer starts from here.
+    state.current.lastSeen = performance.now()
+    state.current.closeSince = null
     const lease = acquireCamera(camera)
     const video = document.createElement('video')
     video.muted = true

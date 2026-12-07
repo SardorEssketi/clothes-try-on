@@ -67,6 +67,10 @@ export default defineConfig({
     port: 5173,
     // Backend (FastAPI) runs on :8000
     // KIOSK_API lets a second copy point at another backend (tests); default :8000
-    proxy: { '/api': process.env.KIOSK_API ?? 'http://127.0.0.1:8000', '/r': process.env.KIOSK_API ?? 'http://127.0.0.1:8000' },
+    proxy: {
+      '/api': process.env.KIOSK_API ?? 'http://127.0.0.1:8000',
+      '/r': process.env.KIOSK_API ?? 'http://127.0.0.1:8000',
+      '/media/': process.env.KIOSK_API ?? 'http://127.0.0.1:8000', // PC: uploaded photos and ads
+    },
   },
 })

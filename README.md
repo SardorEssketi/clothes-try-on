@@ -196,6 +196,9 @@ at 5 per run and 20 per day. Each request is cached by an input hash, and its co
 
 ## Hosting on Vercel (pilot)
 
+**Switched off for now (2026-12-07): the project runs on the PC only.** The deployments were removed and
+Git deploys are off in `vercel.json` (`git.deploymentEnabled`). The notes below are kept for later.
+
 The same app can run hosted: each kiosk screen is then just a browser opening the site full-screen,
 and the result links are normal HTTPS links that also open on mobile data. Local mode (above) is unchanged.
 
@@ -226,7 +229,7 @@ there is no per-run cap hosted.
 **Differences from the local kiosk:**
 - Products come from the `products` table, managed by the owner at `/admin` (see the owner guide below);
   photos are in Vercel Blob. The PC kiosk keeps reading `samples/catalog.yaml`.
-- Ads play while nobody is in front of a screen (hosted only; see the owner guide).
+- Ads play while nobody is in front of a screen (always on hosted; a switch on the PC).
 - Face drift check off: the face models are not in git (OpenCV is not installed on Vercel either).
 - Expired results stop opening at once; they are deleted after the next photo or by the daily cron
   (03:00 Tashkent), whichever comes first.
@@ -239,48 +242,37 @@ there is no per-run cap hosted.
 `KIOSK_DEVICES`, then `backend\.venv\Scripts\python -m uvicorn api.index:app --port 8001` from the project root.
 The hosted tests run on SQLite, and on Postgres too when `KIOSK_PG_TEST_URL` points at a test server.
 
-## Owner guide (hosted)
+## Owner guide: admin panel, products and ads (on the PC)
 
-Everything here is for the hosted site only. The PC kiosk works as before: catalog from
-`samples/catalog.yaml`, no ads, no admin panel (`/admin` says so).
+**Set up (once):**
+1. Put `ADMIN_PASSWORD=` with a password of at least 12 characters in `.env` (see `.env.example`), then
+   restart the backend.
+2. Import today's products into the admin's store (from `backend\`):
+   ```
+   .\.venv\Scripts\python -m cli.import_products --dry-run
+   .\.venv\Scripts\python -m cli.import_products
+   ```
+   Rows go to `data/store.sqlite`, photos are copied to `data/media/products/`. Running it again skips
+   products already there. Products without a photo are skipped (the kiosk never showed them).
 
-**Set up (once), on vercel.com, project `clothes-try-on`:**
-1. Storage -> Create -> **Blob** -> create the store -> connect it to `clothes-try-on`, ticking
-   **"Add a read-write token env var"**. This adds `BLOB_READ_WRITE_TOKEN`.
-2. Settings -> Environment Variables -> add `ADMIN_PASSWORD` (type **Secret**, Production). At least 12
-   characters; the panel refuses to start with a shorter one. Changing it later signs everyone out.
-3. Deployments -> Redeploy, so both take effect.
+The kiosk reads its products from there (`catalog.adapter: admin` in `config/settings.yaml`; set it to
+`sample` to go back to `samples/catalog.yaml`). One name for all three languages and no price: that is
+what the admin panel stores.
 
-**Import the sample products (once, on this PC).** Until then the hosted catalog is empty. From the
-project root:
-
-```
-vercel link --project clothes-try-on
-vercel env pull .env.vercel --environment=production
-cd backend
-.\.venv\Scripts\python -m cli.import_products --dry-run
-.\.venv\Scripts\python -m cli.import_products
-```
-
-It uploads each product's cleaned photo (from `data/products/`) and its original, and adds the rows in the
-catalog's order. Running it again skips products already there. `.env.vercel` is git-ignored; delete it
-afterwards. If the pull leaves `DATABASE_URL` or `BLOB_READ_WRITE_TOKEN` empty, copy them from the dashboard
-into that file by hand.
-
-**Admin panel: `https://<project>.vercel.app/admin`** (laptop or phone). One password; 5 wrong tries lock
-that address out for 15 minutes. A sign-in lasts 12 hours.
+**Admin panel: http://localhost:5173/admin** (also from a phone on the shop Wi-Fi when the backend runs
+with `--lan`). One password; 5 wrong tries lock that address out for 15 minutes; a sign-in lasts 12 hours.
 - **Products**: filter by category and by who it is for; add, edit, hide/show, delete (asks first; the
   photos are deleted too). New photos are cleaned in the browser: the background is removed around the
-  centre of the photo; if it picked the wrong thing, tap the garment on the small photo to point at it,
-  or choose "Keep original". The first clean downloads a 6 MB model once (progress bar). Type (e.g.
-  "hoodie") is optional and helps the AI place the item.
-- **Ads**: add MP4 videos (H.264, up to 100 MB; best 1080 x 1920 portrait) or JPG/PNG/WebP images. Drag
-  the grip to change the order. Images show for 8 s unless changed (2 to 300 s); videos play to the end,
-  without sound. "All screens" or chosen screens (the codes in `KIOSK_DEVICES`). Preview shows it as on the
-  screen. Delete asks first and deletes the file.
-- Screens pick up changes within a minute. Products and settings change only while nobody is using a screen.
+  centre of the photo; if it picked the wrong thing, tap the garment on the small photo, or choose
+  "Keep original". The first clean downloads a 6 MB model once. Type (e.g. "hoodie") is optional and
+  helps the AI place the item.
+- **Ads**: MP4 videos (H.264, up to 100 MB; best 1080 x 1920 portrait) or JPG/PNG/WebP images (up to
+  15 MB). Drag the grip to change the order. Images show for 8 s unless changed (2 to 300 s); videos play
+  to the end, without sound. Preview shows it as on the screen. Delete asks first and deletes the file.
+- Files are kept in `data/media/` (not in git). The kiosk picks up changes within a minute.
 
-**How a screen behaves:**
+**Ad mode** (off until switched on): hidden settings screen (hold the top-left corner for 3 s) ->
+"Ad mode" -> On -> Save.
 - Nobody in front: the ads play in order, round and round; with no ads it shows "Stand here to try on".
 - Somebody stands close (shoulders at least a quarter of the camera picture's width) for 1.5 s, or touches
   the screen: the welcome screen appears.
@@ -288,22 +280,18 @@ that address out for 15 minutes. A sign-in lasts 12 hours.
   the result and its QR. Never while a photo is being made.
 - The camera stays on (its picture is not shown during the ads). The check runs in the browser 4 times a
   second; no picture leaves the screen except the photo the visitor takes. If the camera does not work,
-  the old 60 s touch timer is used instead.
-- Thresholds are in one place: `frontend/src/lib/presence.ts`. Open the screen with `?debug=1`
-  (`https://<project>.vercel.app/?debug=1`) to see what the camera check sees: the person's box, the
-  shoulder width and the timers.
-- Each screen downloads each ad file once and keeps it (browser cache storage), so ads keep playing
-  through a short network drop and the Blob transfer allowance is not spent on every loop.
+  the old touch timer is used instead.
+- Thresholds are in one place: `frontend/src/lib/presence.ts`. Open http://localhost:5173/?debug=1 to see
+  what the camera check sees: the person's box, the shoulder width and the timers.
+- Ad mode off: the kiosk behaves exactly as before (welcome screen, 60 s touch timer).
 
 **Kiosk browser.** Muted videos autoplay in Chrome without a click, but start the screen's Chrome with
 `--autoplay-policy=no-user-gesture-required` too, so nothing depends on that rule, for example:
-`chrome.exe --kiosk --autoplay-policy=no-user-gesture-required https://<project>.vercel.app/`.
-Allow the camera for the site once.
+`chrome.exe --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173/`.
 
-**Limits on the free (Hobby) plans:**
-- Vercel Blob: 1 GB stored, 10 GB transferred a month, 2,000 advanced operations a month (every upload is
-  one or more). A 100 MB video uses a tenth of the storage; ten screens downloading it once is 1 GB of transfer.
-- Vercel Hobby is for non-commercial use only: move to Pro before a store pays.
+**Hosted.** The same features also work hosted (Vercel Blob for files, Postgres for data, one playlist per
+screen; `cli.import_products --hosted`). Hosting is switched off for now: the Vercel deployments were
+removed and `vercel.json` has Git deploys turned off.
 
 ## To review before commercial launch
 
@@ -318,8 +306,8 @@ Allow the camera for the site once.
   its weights are unclear (u2net) or trained on DIS5K, which forbids commercial use (isnet, birefnet, BEN2);
   img.ly is AGPL; BRIA RMBG is non-commercial.
 - **MediaPipe usage logging.** The MediaPipe library sends usage statistics (which task, timings; no
-  pictures or landmarks) to Google once a minute and has no switch for it. The hosted kiosk blocks it
-  with its page policy (`connect-src` in `vercel.json`); the PC kiosk still sends it.
+  pictures or landmarks) to Google once a minute and has no switch for it. The PC kiosk sends it; the
+  hosted kiosk blocked it with its page policy (`connect-src` in `vercel.json`).
 - **Men/Women pre-selection**: not built; the start screen for it was removed (user decision 2026-12-04),
   visitors use the switch in the catalog. No gender model found with clearly commercial-use weights and
   training data.

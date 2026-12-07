@@ -112,7 +112,7 @@ storage:
   port: 8000
 
 catalog:
-  adapter: sample
+  adapter: admin                          # admin: products managed at /admin (data/store.sqlite); sample: catalog.yaml
   db_path: data/kiosk.sqlite
   products_dir: samples/products          # original product images (as downloaded, provided or generated)
   prepped_dir: data/products              # output of: python -m cli.prep_products (used by the UI and engine)

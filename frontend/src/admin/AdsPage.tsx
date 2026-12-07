@@ -124,9 +124,11 @@ function NewAd({ file, info, meta, onCancel, onAdded }: {
         ) : (
           <p className="text-sm text-muted-foreground">Videos play to the end, without sound.</p>
         )}
-        <Field label="Show on">
-          <ScreensPicker all={meta.screens} value={screens} onChange={setScreens} />
-        </Field>
+        {meta.storage !== 'local' && (
+          <Field label="Show on">
+            <ScreensPicker all={meta.screens} value={screens} onChange={setScreens} />
+          </Field>
+        )}
         {progress !== null && <ProgressBar value={progress} label="Uploading" />}
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex flex-wrap justify-end gap-2">
@@ -292,17 +294,20 @@ export function AdsPage({ meta }: { meta: Meta }) {
                   {a.type === 'video' ? 'Video · to the end' : 'Image'}
                 </span>
                 {a.type === 'image' && <DurationInput ad={a} onSaved={replace} />}
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => {
-                    setScreensFor(a)
-                    setScreensDraft(a.screens)
-                  }}
-                  className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
-                >
-                  <Monitor className="size-3.5" aria-hidden /> {screensLabel(a)}
-                </button>
+                {/* The PC is one screen: nothing to choose. */}
+                {meta.storage !== 'local' && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => {
+                      setScreensFor(a)
+                      setScreensDraft(a.screens)
+                    }}
+                    className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  >
+                    <Monitor className="size-3.5" aria-hidden /> {screensLabel(a)}
+                  </button>
+                )}
               </div>
               <Button variant="ghost" size="icon-lg" aria-label="Preview" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPreview(a)}>
                 <Eye />
@@ -327,7 +332,8 @@ export function AdsPage({ meta }: { meta: Meta }) {
           <div className="flex flex-col items-center gap-3">
             <PortraitFrame type={preview.type} src={preview.file_url} className="w-full max-w-[min(20rem,calc((100svh-12rem)*9/16))]" />
             <p className="text-sm text-muted-foreground">
-              {preview.type === 'video' ? 'Plays to the end, muted.' : `Shows for ${preview.duration_s} s.`} {screensLabel(preview)}.
+              {preview.type === 'video' ? 'Plays to the end, muted.' : `Shows for ${preview.duration_s} s.`}
+              {meta.storage !== 'local' && ` ${screensLabel(preview)}.`}
             </p>
           </div>
         )}
