@@ -194,6 +194,50 @@ opens the visitor's image.
 **Budget.** `.env`, person photos and all generated images are git-ignored. Real generations are capped
 at 5 per run and 20 per day. Each request is cached by an input hash, and its cost goes to `data/usage.csv`.
 
+## Hosting on Vercel (pilot)
+
+The same app can run hosted: each kiosk screen is then just a browser opening the site full-screen,
+and the result links are normal HTTPS links that also open on mobile data. Local mode (above) is unchanged.
+
+**What runs where.** Vercel serves the built kiosk page and phone download page (`frontend/dist`) and runs
+the FastAPI backend as one Python function (`api/index.py`, settings in `vercel.json`). Nothing is kept on
+the function's disk, so a Postgres database (Neon) holds result images (24 h), the photo caps, the usage
+log and each screen's camera settings. Tables are created on first use; there is no seeding step.
+
+**Set up (once):**
+1. vercel.com -> Add New -> Project -> import `SardorEssketi/clothes-try-on`. Keep the build settings
+   (they come from `vercel.json`) and deploy.
+2. Project -> Storage -> Create Database -> **Neon** (Postgres), region **Frankfurt** (the function runs in
+   `fra1`), connect it to the project. This sets `DATABASE_URL`.
+3. Project -> Settings -> Environment Variables:
+   - `KIOSK_DEVICES` = `lobby:<key>` (one `code:key` pair per screen, comma-separated). Make each key with
+     `py -3.12 -c "import secrets; print(secrets.token_urlsafe(24))"`. Without it no screen can take a photo.
+   - `CRON_SECRET` = another random string (the daily clean-up only runs with it).
+4. Deployments -> Redeploy, so the variables take effect.
+5. On each screen, open once: `https://<project>.vercel.app/?device=lobby&key=<key>`. The browser keeps
+   the code and key and removes them from the address bar; afterwards `https://<project>.vercel.app/` is enough.
+   Then set the camera in the hidden settings screen (saved per screen).
+
+**Mock until you switch.** The hosted site uses the MockEngine. Real photos need `OPENAI_API_KEY` and
+`KIOSK_REAL=1` in the environment variables plus a redeploy; there is no YES prompt on Vercel, so setting
+`KIOSK_REAL=1` is the confirmation. Caps: 20 real photos per day (day in `budget.timezone`, Asia/Tashkent);
+there is no per-run cap hosted.
+
+**Differences from the local kiosk:**
+- Catalog read straight from `samples/catalog.yaml`. Product images are the originals in `samples/products/`
+  (the prepped copies in `data/products/` are not in git).
+- Face drift check off: the face models are not in git (OpenCV is not installed on Vercel either).
+- Expired results stop opening at once; they are deleted after the next photo or by the daily cron
+  (03:00 Tashkent), whichever comes first.
+- Vercel's own request logs show result links (`/r/<token>`); the local log redaction cannot reach them.
+- Vercel Hobby is for non-commercial use only: fine for demos, use Pro once a store pays.
+- The server is in Frankfurt, not Uzbekistan: fine for demos with your own photos. See the research
+  report on the data-storage law before real shoppers use it.
+
+**Test hosted mode locally** (port 8001, never against a real :8000): set `KIOSK_MODE=cloud`, `DATABASE_URL`,
+`KIOSK_DEVICES`, then `backend\.venv\Scripts\python -m uvicorn api.index:app --port 8001` from the project root.
+The hosted tests run on SQLite, and on Postgres too when `KIOSK_PG_TEST_URL` points at a test server.
+
 ## To review before commercial launch
 
 - **Face drift check (SFace + YuNet, OpenCV Zoo).** Weights are Apache-2.0 (SFace) and MIT (YuNet), but

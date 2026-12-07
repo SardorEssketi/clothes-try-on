@@ -1,7 +1,8 @@
 """Per-machine kiosk settings saved from the hidden settings screen (camera, debug overlay).
 
-config/settings.yaml holds the defaults; data/kiosk_local.json holds what was changed on this
-machine and wins over the defaults. Only these keys can be changed from the screen.
+config/settings.yaml holds the defaults; what was changed on a screen wins over the defaults.
+Local kiosk: data/kiosk_local.json on this machine. Hosted: one row per screen (device code) in
+the database. Only these keys can be changed from the screen.
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.cloud import is_cloud
 from app.config import path, settings
 
 LOCAL_FILE = "data/kiosk_local.json"
@@ -31,7 +33,22 @@ class KioskLocal(BaseModel):
     framing: FramingLocal
 
 
-def _local() -> dict[str, Any]:
+def _device_table(c) -> None:
+    c.execute("CREATE TABLE IF NOT EXISTS kiosk_devices (device TEXT PRIMARY KEY, data TEXT NOT NULL)")
+
+
+def _local(device: str | None = None) -> dict[str, Any]:
+    if is_cloud():
+        if not device:
+            return {}
+        from app.db import get_db
+        with get_db().connect() as c:
+            _device_table(c)
+            row = c.execute("SELECT data FROM kiosk_devices WHERE device = ?", (device,)).fetchone()
+        try:
+            return json.loads(row["data"]) if row else {}
+        except ValueError:
+            return {}
     f = path(LOCAL_FILE)
     if not f.exists():
         return {}
@@ -41,16 +58,24 @@ def _local() -> dict[str, Any]:
         return {}                   # a broken file falls back to the defaults
 
 
-def camera_and_framing() -> dict[str, Any]:
-    """Defaults from settings.yaml with this machine's saved changes on top."""
+def camera_and_framing(device: str | None = None) -> dict[str, Any]:
+    """Defaults from settings.yaml with this machine's (hosted: this screen's) saved changes on top."""
     s = settings()
-    local = _local()
+    local = _local(device)
     camera = {**s["camera"], **local.get("camera", {})}
     framing = {**s["framing"], **local.get("framing", {})}
     return {"camera": camera, "framing": framing}
 
 
-def save_local(data: KioskLocal) -> dict[str, Any]:
+def save_local(data: KioskLocal, device: str | None = None) -> dict[str, Any]:
+    if is_cloud():
+        from app.db import get_db
+        with get_db().connect() as c:
+            _device_table(c)
+            c.execute("INSERT INTO kiosk_devices (device, data) VALUES (?, ?)"
+                      " ON CONFLICT (device) DO UPDATE SET data = excluded.data",
+                      (device, json.dumps(data.model_dump())))
+        return camera_and_framing(device)
     f = path(LOCAL_FILE)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")

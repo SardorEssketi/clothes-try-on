@@ -13,12 +13,12 @@ import csv
 import hashlib
 import json
 import time
-import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
+from app.db import Database, as_bytes
 from app.engines.base import GenerationResult, OutfitItem
 from app.engines.prompt import build_prompt
 
@@ -45,35 +45,52 @@ class Estimate:
 
 
 class BudgetGuard:
-    def __init__(self, db_path: Path, max_per_run: int, max_per_day: int):
-        self.db_path = db_path
+    """`max_per_run` None = no per-run cap (hosted: there is no long-running process to count in).
+    `tz` decides when a day starts (hosted servers run in UTC; None = this machine's local time)."""
+
+    def __init__(self, db: Path | Database, max_per_run: int | None, max_per_day: int, tz: tzinfo | None = None):
+        self.db = db if isinstance(db, Database) else Database(db)
         self.max_per_run = max_per_run
         self.max_per_day = max_per_day
+        self.tz = tz
         self.run_count = 0
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(db_path) as c:
+        with self.db.connect() as c:
             c.execute("CREATE TABLE IF NOT EXISTS real_calls (ts TEXT NOT NULL, day TEXT NOT NULL)")
 
+    def _now(self) -> datetime:
+        return datetime.now(self.tz)
+
+    def _count(self, c, day: str) -> int:
+        row = c.execute("SELECT COUNT(*) AS n FROM real_calls WHERE day = ?", (day,)).fetchone()
+        return int(row["n"])
+
     def today_count(self) -> int:
-        day = datetime.now().date().isoformat()
-        with sqlite3.connect(self.db_path) as c:
-            return c.execute("SELECT COUNT(*) FROM real_calls WHERE day = ?", (day,)).fetchone()[0]
+        with self.db.connect() as c:
+            return self._count(c, self._now().date().isoformat())
 
     def remaining(self) -> int:
-        return max(0, min(self.max_per_run - self.run_count, self.max_per_day - self.today_count()))
+        left = self.max_per_day - self.today_count()
+        if self.max_per_run is not None:
+            left = min(left, self.max_per_run - self.run_count)
+        return max(0, left)
 
     def check(self) -> None:
-        if self.run_count >= self.max_per_run:
+        if self.max_per_run is not None and self.run_count >= self.max_per_run:
             raise BudgetExceeded(f"per-run cap reached ({self.max_per_run} real generations)")
         if self.today_count() >= self.max_per_day:
             raise BudgetExceeded(f"daily cap reached ({self.max_per_day} real generations today)")
 
     def record(self) -> None:
         """Count one real call. Called before the request is sent, so a call that fails
-        after reaching the API still counts (it may have been billed)."""
-        now = datetime.now()
-        with sqlite3.connect(self.db_path) as c:
-            c.execute("INSERT INTO real_calls VALUES (?, ?)", (now.isoformat(), now.date().isoformat()))
+        after reaching the API still counts (it may have been billed). The daily cap is checked
+        again inside the same transaction, so parallel requests cannot go past it."""
+        now = self._now()
+        day = now.date().isoformat()
+        with self.db.connect() as c:
+            c.lock(0x6B696F736B)                  # "kiosk"
+            if self._count(c, day) >= self.max_per_day:
+                raise BudgetExceeded(f"daily cap reached ({self.max_per_day} real generations today)")
+            c.execute("INSERT INTO real_calls VALUES (?, ?)", (now.isoformat(), day))
         self.run_count += 1
 
 
@@ -124,6 +141,37 @@ class ResultCache:
         }))
 
 
+class DbResultCache:
+    """ResultCache in the database (hosted mode: no disk survives between requests)."""
+
+    def __init__(self, db: Database):
+        self.db = db
+        with db.connect() as c:
+            c.execute(f"CREATE TABLE IF NOT EXISTS result_cache (key TEXT PRIMARY KEY, image {db.blob_type} NOT NULL,"
+                      " meta TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
+
+    def get(self, key: str) -> GenerationResult | None:
+        with self.db.connect() as c:
+            row = c.execute("SELECT image, meta FROM result_cache WHERE key = ?", (key,)).fetchone()
+        if row is None:
+            return None
+        m = json.loads(row["meta"])
+        return GenerationResult(image=as_bytes(row["image"]), mime=m["mime"], latency_s=0.0,
+                                tokens=m.get("tokens", {}), cost_usd=0.0, engine=m["engine"], model=m["model"])
+
+    def put(self, key: str, res: GenerationResult) -> None:
+        meta = json.dumps({"mime": res.mime, "engine": res.engine, "model": res.model, "tokens": res.tokens,
+                           "original_cost_usd": res.cost_usd, "latency_s": res.latency_s})
+        with self.db.connect() as c:
+            c.execute("INSERT INTO result_cache (key, image, meta, created_at) VALUES (?, ?, ?, ?)"
+                      " ON CONFLICT (key) DO UPDATE SET image = excluded.image, meta = excluded.meta,"
+                      " created_at = excluded.created_at", (key, res.image, meta, time.time()))
+
+    def purge(self, max_age_s: float) -> int:
+        with self.db.connect() as c:
+            return c.execute("DELETE FROM result_cache WHERE created_at < ?", (time.time() - max_age_s,)).rowcount
+
+
 def estimate(outfits: list[list[OutfitItem]], profile: dict[str, Any], pricing: dict[str, Any],
              est: dict[str, Any]) -> Estimate:
     """Estimated USD per call: documented per-image output price for the quality/size,
@@ -149,7 +197,11 @@ def typical_latency(csv_path: Path, model: str, last: int = 20) -> float | None:
         rows = [r for r in csv.DictReader(f)
                 if r.get("engine") == "openai" and r.get("model") == model and r.get("status") in ("ok", "regen")
                 and r.get("cache_hit") == "0" and r.get("latency_s")]
-    vals = sorted(float(r["latency_s"]) for r in rows[-last:])
+    return _median([float(r["latency_s"]) for r in rows[-last:]])
+
+
+def _median(values: list[float]) -> float | None:
+    vals = sorted(values)
     if not vals:
         return None
     n = len(vals)
@@ -177,20 +229,54 @@ class UsageLog:
                 w.writeheader()
                 w.writerows(rows)
 
+    def typical_latency(self, model: str) -> float | None:
+        return typical_latency(self.path, model)
+
     def write(self, *, label: str, profile: dict[str, Any], input_images: int, cache_hit: bool,
               res: GenerationResult | None, status: str, face_similarity: float | None = None) -> None:
-        t = res.tokens if res else {}
-        row = {
-            "timestamp": datetime.now().isoformat(timespec="seconds"), "label": label,
-            "engine": res.engine if res else "", "model": profile["model"],
-            "quality": profile["quality"], "size": profile["size"], "input_images": input_images,
-            "cache_hit": int(cache_hit), "input_tokens": t.get("input_tokens", ""),
-            "input_image_tokens": t.get("input_image_tokens", ""),
-            "input_text_tokens": t.get("input_text_tokens", ""),
-            "output_tokens": t.get("output_tokens", ""), "total_tokens": t.get("total_tokens", ""),
-            "cost_usd": f"{res.cost_usd:.6f}" if res else "", "latency_s": f"{res.latency_s:.2f}" if res else "",
-            "status": status,
-            "face_similarity": "" if face_similarity is None else f"{face_similarity:.4f}",
-        }
+        row = usage_row(label=label, profile=profile, input_images=input_images, cache_hit=cache_hit,
+                        res=res, status=status, face_similarity=face_similarity)
         with open(self.path, "a", newline="", encoding="utf-8") as f:
             csv.DictWriter(f, CSV_FIELDS).writerow(row)
+
+
+def usage_row(*, label: str, profile: dict[str, Any], input_images: int, cache_hit: bool,
+              res: GenerationResult | None, status: str, face_similarity: float | None = None) -> dict[str, Any]:
+    """One usage record (CSV row / table row): tokens, cost, latency, face score. No images, no prompts."""
+    t = res.tokens if res else {}
+    row = {
+        "timestamp": datetime.now().isoformat(timespec="seconds"), "label": label,
+        "engine": res.engine if res else "", "model": profile["model"],
+        "quality": profile["quality"], "size": profile["size"], "input_images": input_images,
+        "cache_hit": int(cache_hit), "input_tokens": t.get("input_tokens", ""),
+        "input_image_tokens": t.get("input_image_tokens", ""),
+        "input_text_tokens": t.get("input_text_tokens", ""),
+        "output_tokens": t.get("output_tokens", ""), "total_tokens": t.get("total_tokens", ""),
+        "cost_usd": f"{res.cost_usd:.6f}" if res else "", "latency_s": f"{res.latency_s:.2f}" if res else "",
+        "status": status,
+        "face_similarity": "" if face_similarity is None else f"{face_similarity:.4f}",
+    }
+    return row
+
+
+class DbUsageLog:
+    """The usage CSV as a database table (hosted mode). Same columns, all text, as in the CSV."""
+
+    def __init__(self, db: Database):
+        self.db = db
+        cols = ", ".join(f"{c} TEXT" for c in CSV_FIELDS)
+        with db.connect() as c:
+            c.execute(f"CREATE TABLE IF NOT EXISTS usage_log ({cols})")
+
+    def write(self, **kw: Any) -> None:
+        row = usage_row(**kw)
+        with self.db.connect() as c:
+            c.execute(f"INSERT INTO usage_log ({', '.join(CSV_FIELDS)}) VALUES ({', '.join('?' * len(CSV_FIELDS))})",
+                      [str(row[k]) for k in CSV_FIELDS])
+
+    def typical_latency(self, model: str, last: int = 20) -> float | None:
+        with self.db.connect() as c:
+            rows = c.execute("SELECT latency_s FROM usage_log WHERE engine = 'openai' AND model = ?"
+                             " AND status IN ('ok', 'regen') AND cache_hit = '0' AND latency_s <> ''"
+                             " ORDER BY timestamp DESC LIMIT ?", (model, last)).fetchall()
+        return _median([float(r["latency_s"]) for r in rows])

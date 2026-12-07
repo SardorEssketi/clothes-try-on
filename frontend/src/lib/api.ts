@@ -69,44 +69,76 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Hosted kiosk (Vercel): each screen proves itself with a device code and key. The screen's start
+ * address carries them once (/?device=lobby&key=...); they are kept in this browser and removed from
+ * the address bar. The local kiosk has no keys and sends nothing.
+ */
+const DEVICE_STORE = 'kiosk.device'
+
+function readDevice(): { device: string; key: string } | null {
+  try {
+    const q = new URLSearchParams(window.location.search)
+    const device = q.get('device')
+    const key = q.get('key')
+    if (device && key) {
+      localStorage.setItem(DEVICE_STORE, JSON.stringify({ device, key }))
+      q.delete('device')
+      q.delete('key')
+      const rest = q.toString()
+      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash)
+    }
+    const saved = localStorage.getItem(DEVICE_STORE)
+    return saved ? (JSON.parse(saved) as { device: string; key: string }) : null
+  } catch {
+    return null
+  }
+}
+
+const DEVICE = readDevice()
+
+function headers(extra: Record<string, string> = {}): Record<string, string> {
+  return DEVICE ? { 'X-Kiosk-Device': DEVICE.device, 'X-Kiosk-Key': DEVICE.key, ...extra } : extra
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new ApiError(res.status, `${res.status} ${res.statusText}`)
   return res.json() as Promise<T>
 }
 
 export const api = {
-  health: () => fetch('/api/health').then(json<{ ok: boolean; engine: string; profile: string }>),
-  config: () => fetch('/api/config').then(json<KioskConfig>),
+  health: () => fetch('/api/health', { headers: headers() }).then(json<{ ok: boolean; engine: string; profile: string }>),
+  config: () => fetch('/api/config', { headers: headers() }).then(json<KioskConfig>),
   catalog: (section?: Section) =>
-    fetch(`/api/catalog${section ? `?section=${section}` : ''}`).then(
+    fetch(`/api/catalog${section ? `?section=${section}` : ''}`, { headers: headers() }).then(
       json<{ products: Product[]; slots_with_products: string[] }>,
     ),
   outfitAdd: (outfit: string[], product_id: string) =>
     fetch('/api/outfit/add', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ outfit, product_id }),
     }).then(json<{ outfit: string[]; notices: Notice[] }>),
   outfitRemove: (outfit: string[], product_id: string) =>
     fetch('/api/outfit/remove', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ outfit, product_id }),
     }).then(json<{ outfit: string[]; notices: Notice[] }>),
   generate: (photo: Blob, outfit: string[]) => {
     const form = new FormData()
     form.append('photo', photo, 'capture.jpg')
     form.append('outfit', JSON.stringify(outfit))
-    return fetch('/api/generate', { method: 'POST', body: form }).then(json<GenerateResult>)
+    return fetch('/api/generate', { method: 'POST', body: form, headers: headers() }).then(json<GenerateResult>)
   },
   saveLocal: (body: { camera: CameraSettings; framing: { debug_overlay: boolean } }) =>
     fetch('/api/kiosk/local', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     }).then(json<{ camera: CameraSettings; framing: FramingSettings }>),
   testPhoto: (name: 'man' | 'woman') =>
-    fetch(`/api/dev/test-photo/${name}`).then((r) => {
+    fetch(`/api/dev/test-photo/${name}`, { headers: headers() }).then((r) => {
       if (!r.ok) throw new ApiError(r.status, 'no test photo')
       return r.blob()
     }),

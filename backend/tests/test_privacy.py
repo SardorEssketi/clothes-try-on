@@ -60,7 +60,7 @@ def test_cache_and_captures_purged_by_age(tmp_path):
 
 def test_leftover_captures_purged(monkeypatch, tmp_path):
     import app.privacy as pv
-    monkeypatch.setattr(pv, "path", lambda rel: tmp_path / rel)
+    monkeypatch.setattr(pv, "captures_dir", lambda: tmp_path / "data" / "captures")
     d = tmp_path / "data" / "captures"; d.mkdir(parents=True)
     (d / "old.jpg").write_bytes(b"x"); age(d / "old.jpg", 600); (d / "new.jpg").write_bytes(b"x")
     assert purge_captures(300) == 1 and (d / "new.jpg").exists()

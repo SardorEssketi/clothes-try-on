@@ -1,0 +1,12 @@
+# Python packages for the Vercel function (api/index.py). The local kiosk uses backend/requirements.txt.
+# No uvicorn (Vercel runs the app), no pytest, no OpenCV (the face models are not deployed, so the
+# face drift check is off when hosted; see README "Hosting on Vercel").
+fastapi>=0.115
+pyyaml>=6.0
+pydantic>=2.7
+python-dotenv>=1.0
+pillow>=10.4
+httpx>=0.27
+python-multipart>=0.0.9
+tzdata>=2025.2
+psycopg[binary]>=3.2

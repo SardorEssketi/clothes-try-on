@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from app.budget import BudgetExceeded, GenerationService, build_service
 from app.catalog import CatalogAdapter, get_catalog
+from app.cloud import captures_dir, check_device, is_cloud
 from app.config import path, profile, settings
 from app.engines.base import OutfitItem
 from app.engines.mock_engine import MockEngine
@@ -30,13 +31,19 @@ from app.storage import StorageAdapter, get_storage
 
 # Real OpenAI calls only when started with the explicit flag: python -m cli.serve --real
 REAL = os.environ.get("KIOSK_REAL") == "1"
+# Hosted (Vercel): database instead of files, a device key on every screen. See app/cloud.py.
+CLOUD = is_cloud()
 
 install_log_redaction()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Crash recovery + 24 h retention: purge now, then every few minutes.
+    # Crash recovery + 24 h retention: purge now, then every few minutes. Hosted, there is no
+    # long-running process: purging runs after each generation and from the daily cron instead.
+    if CLOUD:
+        yield
+        return
     stop = start_purger(lambda: purge_all(storage(), service().cache))
     yield
     stop.set()
@@ -82,6 +89,22 @@ def storage() -> StorageAdapter:
 _one_at_a_time = threading.Lock()
 
 
+def device_of(request: Request) -> str | None:
+    """The screen's device code when its X-Kiosk-Device / X-Kiosk-Key headers match KIOSK_DEVICES."""
+    return check_device(request.headers.get("x-kiosk-device"), request.headers.get("x-kiosk-key"))
+
+
+def require_device(request: Request) -> str | None:
+    """Hosted: only known screens may generate (each call can cost money) or change settings.
+    The local kiosk has no keys: its API is on this machine (or the store Wi-Fi with --lan)."""
+    if not CLOUD:
+        return None
+    device = device_of(request)
+    if device is None:
+        raise HTTPException(401, "unknown screen: open the kiosk with its device link")
+    return device
+
+
 def max_items() -> int:
     return int(profile()["max_items"])
 
@@ -89,7 +112,7 @@ def max_items() -> int:
 @app.get("/api/health")
 def health() -> dict:
     s = settings()
-    return {"ok": True, "engine": "openai" if REAL else "mock", "profile": s["profile"]}
+    return {"ok": True, "engine": "openai" if REAL else "mock", "profile": s["profile"], "hosted": CLOUD}
 
 
 def _tab_position(slot) -> tuple[int, int]:
@@ -102,22 +125,23 @@ def expected_generation_s() -> float:
     real runs with this model; the mock delay on the mock engine; 20 s before any real run."""
     if not REAL:
         return float(settings()["kiosk"].get("mock_delay_s", 4)) or 1.0
-    from app.budget.guard import typical_latency
-    t = typical_latency(path(settings()["budget"]["usage_csv"]), profile()["model"])
+    t = service().log.typical_latency(profile()["model"])
     return round(t, 1) if t else 20.0
 
 
 @app.get("/api/config")
-def kiosk_config() -> dict:
+def kiosk_config(request: Request) -> dict:
     """Everything the UI needs that comes from config: slots, languages, limits."""
     s = settings()
+    device = device_of(request) if CLOUD else None
     return {
         "languages": s["kiosk"]["languages"],
         "default_language": s["kiosk"]["default_language"],
         "idle_reset_s": s["kiosk"]["idle_reset_s"],
         "currency": s["kiosk"]["currency"],
         "countdown_s": s["kiosk"].get("countdown_s", 3),
-        **camera_and_framing(),
+        **camera_and_framing(device),
+        "device": device,
         "expected_generation_s": expected_generation_s(),
         "engine": "openai" if REAL else "mock",
         "max_items": max_items(),
@@ -132,7 +156,10 @@ def kiosk_config() -> dict:
 @app.put("/api/kiosk/local")
 def kiosk_local(body: KioskLocal, request: Request) -> dict:
     """Saved from the hidden settings screen. Only the kiosk machine itself may change it: with
-    --lan the API is reachable from the Wi-Fi, and nobody there should be able to touch the camera."""
+    --lan the API is reachable from the Wi-Fi, and nobody there should be able to touch the camera.
+    Hosted: saved for the screen whose device key came with the request."""
+    if CLOUD:
+        return save_local(body, require_device(request))
     host = request.client.host if request.client else ""
     if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
         raise HTTPException(403, "settings can only be changed on the kiosk itself")
@@ -157,7 +184,8 @@ def product_image(product_id: str):
         raise HTTPException(404, "unknown product")
     f = catalog().image_file(p)
     if f is not None:
-        return FileResponse(f)
+        # Hosted: let the CDN keep product images, so they are not served by the function each time.
+        return FileResponse(f, headers={"Cache-Control": "public, max-age=3600, s-maxage=86400"} if CLOUD else None)
     return Response(_placeholder(p.category, p.name.get("en", p.id)), media_type="image/png")
 
 
@@ -207,8 +235,9 @@ def outfit_remove(body: OutfitRemove) -> dict:
 
 
 @app.post("/api/generate")
-def generate(photo: UploadFile = File(...), outfit: str = Form(...)) -> dict:
+def generate(request: Request, photo: UploadFile = File(...), outfit: str = Form(...)) -> dict:
     """One try-on. The captured photo is written to a temp file only for the call, then deleted."""
+    require_device(request)
     try:
         ids = json.loads(outfit)
         assert isinstance(ids, list) and all(isinstance(i, str) for i in ids)
@@ -224,7 +253,7 @@ def generate(photo: UploadFile = File(...), outfit: str = Form(...)) -> dict:
     if any(i.image is None for i in items):
         raise HTTPException(400, "a selected product has no image")
 
-    captures = path("data/captures")
+    captures = captures_dir()
     captures.mkdir(parents=True, exist_ok=True)
     capture = captures / f"{secrets.token_hex(8)}.jpg"
     try:
@@ -241,9 +270,30 @@ def generate(photo: UploadFile = File(...), outfit: str = Form(...)) -> dict:
         capture.unlink(missing_ok=True)          # never keep the visitor's photo
 
     stored = storage().save(out.result.image, out.result.mime)
+    if CLOUD:
+        _purge_quietly()
     return {"token": stored.token, "url": stored.url, "image_url": f"/r/{stored.token}/image",
             "expires_at": stored.expires_at.isoformat(), "latency_s": round(out.result.latency_s, 2),
             "engine": out.result.engine, "attempts": out.attempts}
+
+
+def _purge_quietly() -> None:
+    try:
+        purge_all(storage(), service().cache)
+    except Exception as e:                     # never fail a visitor's result over housekeeping
+        import logging
+        logging.getLogger("kiosk.privacy").warning("privacy purge failed: %s", type(e).__name__)
+
+
+@app.get("/api/cron/purge")
+def cron_purge(request: Request) -> dict:
+    """Hosted: Vercel's daily cron (vercel.json) deletes expired results and old cache entries.
+    Vercel sends `Authorization: Bearer <CRON_SECRET>`; without CRON_SECRET set, this does nothing."""
+    secret = os.environ.get("CRON_SECRET", "")
+    sent = request.headers.get("authorization", "")
+    if not CLOUD or not secret or not secrets.compare_digest(sent.encode(), f"Bearer {secret}".encode()):
+        raise HTTPException(404)
+    return purge_all(storage(), service().cache)
 
 
 # ---- visitor's result: download page (QR target), image, details, delete now ----

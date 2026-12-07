@@ -19,7 +19,8 @@ import threading
 import time
 from typing import Any, Callable
 
-from app.config import path, settings
+from app.cloud import captures_dir
+from app.config import settings
 
 log = logging.getLogger("kiosk.privacy")
 
@@ -35,7 +36,7 @@ def _retention() -> dict[str, float]:
 
 
 def purge_captures(max_age_s: float) -> int:
-    d = path("data/captures")
+    d = captures_dir()
     if not d.exists():
         return 0
     cutoff = time.time() - max_age_s

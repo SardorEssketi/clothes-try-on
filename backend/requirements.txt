@@ -8,3 +8,5 @@ httpx>=0.27
 python-multipart>=0.0.9
 pytest>=8.0
 opencv-python-headless>=4.10   # face drift check (SFace/YuNet)
+tzdata>=2025.2              # time zone for the daily cap when hosted (Windows has no zone database)
+psycopg[binary]>=3.2        # Postgres, hosted mode only (Vercel + Neon)

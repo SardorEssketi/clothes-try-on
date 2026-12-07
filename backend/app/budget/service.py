@@ -5,8 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.budget.guard import BudgetExceeded, BudgetGuard, ResultCache, UsageLog, cache_key
+from app.budget.guard import (BudgetExceeded, BudgetGuard, DbResultCache, DbUsageLog, ResultCache, UsageLog,
+                              cache_key)
+from app.cloud import is_cloud
 from app.config import path, profile as get_profile, settings
+from app.db import get_db
 from app.engines.base import GenerationResult, OutfitItem, TryOnEngine
 from app.engines.mock_engine import MockEngine
 from app.engines.openai_engine import EngineError
@@ -23,7 +26,8 @@ class Outcome:
 
 class GenerationService:
     def __init__(self, engine: TryOnEngine, profile: dict[str, Any], guard: BudgetGuard,
-                 cache: ResultCache, log: UsageLog, drift: FaceDriftChecker | None = None):
+                 cache: ResultCache | DbResultCache, log: UsageLog | DbUsageLog,
+                 drift: FaceDriftChecker | None = None):
         self.engine = engine
         self.profile = profile
         self.guard = guard
@@ -105,10 +109,25 @@ def build_service(real: bool, profile_name: str | None = None) -> GenerationServ
     else:
         engine = MockEngine()
     b = s["budget"]
-    return GenerationService(
-        engine=engine, profile=prof,
-        guard=BudgetGuard(path(s["catalog"]["db_path"]), int(b["max_real_per_run"]), int(b["max_real_per_day"])),
-        cache=ResultCache(path(b["cache_dir"])),
-        log=UsageLog(path(b["usage_csv"])),
-        drift=get_checker(s.get("quality", {}).get("face_drift"), root=path(".")),
-    )
+    drift_cfg = s.get("quality", {}).get("face_drift")
+    if is_cloud():
+        # Hosted: everything in the database; no per-run cap (no long-running process); the day
+        # starts in the store's time zone. The face models are not in the repository (fetched
+        # locally by cli.fetch_face_models) and OpenCV is not in the Vercel requirements, so
+        # without either the check is off instead of failing.
+        from importlib.util import find_spec
+        from zoneinfo import ZoneInfo
+        db = get_db()
+        guard = BudgetGuard(db, None, int(b["max_real_per_day"]), ZoneInfo(b.get("timezone", "Asia/Tashkent")))
+        cache: ResultCache | DbResultCache = DbResultCache(db)
+        log: UsageLog | DbUsageLog = DbUsageLog(db)
+        if drift_cfg and drift_cfg.get("checker") == "sface" and not (
+                find_spec("cv2") is not None
+                and path(drift_cfg["detector_model"]).exists() and path(drift_cfg["recognizer_model"]).exists()):
+            drift_cfg = None
+    else:
+        guard = BudgetGuard(path(s["catalog"]["db_path"]), int(b["max_real_per_run"]), int(b["max_real_per_day"]))
+        cache = ResultCache(path(b["cache_dir"]))
+        log = UsageLog(path(b["usage_csv"]))
+    return GenerationService(engine=engine, profile=prof, guard=guard, cache=cache, log=log,
+                             drift=get_checker(drift_cfg, root=path(".")))

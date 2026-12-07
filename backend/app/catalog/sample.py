@@ -34,7 +34,35 @@ MIGRATIONS = {
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 
 
-class SampleCatalog(CatalogAdapter):
+class ProductImages:
+    """Image lookup shared by the catalogs: the prepped image if it exists, else the original."""
+    prepped_dir: Path | None = None
+
+    def prepped_file(self, product: Product) -> Path | None:
+        if self.prepped_dir is None:
+            return None
+        f = self.prepped_dir / f"{product.id}.jpg"
+        return f if f.exists() else None
+
+    def image_file(self, product: Product) -> Path | None:
+        """The prepped image if it exists, else the original (any common image extension)."""
+        prepped = self.prepped_file(product)
+        if prepped is not None:
+            return prepped
+        return self.original_file(product)
+
+    def original_file(self, product: Product) -> Path | None:
+        p = ROOT / product.image_path
+        if p.exists():
+            return p
+        for ext in IMAGE_EXTS:
+            alt = p.with_suffix(ext)
+            if alt.exists():
+                return alt
+        return None
+
+
+class SampleCatalog(ProductImages, CatalogAdapter):
     def __init__(self, db_path: Path, prepped_dir: Path | None = None):
         self.db_path = db_path
         self.prepped_dir = prepped_dir      # output of the product image prep (cli.prep_products)
@@ -101,26 +129,3 @@ class SampleCatalog(CatalogAdapter):
         with self._conn() as c:
             r = c.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
         return self._row(r) if r else None
-
-    def prepped_file(self, product: Product) -> Path | None:
-        if self.prepped_dir is None:
-            return None
-        f = self.prepped_dir / f"{product.id}.jpg"
-        return f if f.exists() else None
-
-    def image_file(self, product: Product) -> Path | None:
-        """The prepped image if it exists, else the original (any common image extension)."""
-        prepped = self.prepped_file(product)
-        if prepped is not None:
-            return prepped
-        return self.original_file(product)
-
-    def original_file(self, product: Product) -> Path | None:
-        p = ROOT / product.image_path
-        if p.exists():
-            return p
-        for ext in IMAGE_EXTS:
-            alt = p.with_suffix(ext)
-            if alt.exists():
-                return alt
-        return None

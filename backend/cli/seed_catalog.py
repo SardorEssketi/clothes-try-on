@@ -12,12 +12,9 @@ from __future__ import annotations
 
 import sys
 
-import yaml
-
-from app.catalog.base import Product
 from app.catalog.sample import SampleCatalog
+from app.catalog.yaml_file import load_catalog_yaml
 from app.config import ROOT, path, settings
-from app.outfit import get_rules
 
 
 def main() -> int:
@@ -26,26 +23,7 @@ def main() -> int:
         n = SampleCatalog(path(cfg["db_path"])).remove_samples()
         print(f"Removed {n} sample products from {cfg['db_path']}.")
         return 0
-    products_dir = cfg["products_dir"]
-    with open(ROOT / "samples" / "catalog.yaml", encoding="utf-8") as f:
-        data = yaml.safe_load(f)
-
-    rules = get_rules()
-    products, errors = [], []
-    for row in data["products"]:
-        if row["category"] not in rules.slots:
-            errors.append(f"{row['id']}: unknown slot {row['category']!r}")
-            continue
-        if row["section"] not in ("men", "women", "unisex"):
-            errors.append(f"{row['id']}: bad section {row['section']!r}")
-            continue
-        products.append(Product(
-            id=row["id"], name=row["name"], category=row["category"], subtype=row["subtype"],
-            section=row["section"], price=int(row["price"]), sizes=[str(s) for s in row["sizes"]],
-            image_path=f"{products_dir}/{row['image']}",
-            is_sample=bool(row.get("sample", True)),
-            image_source=str(row.get("image_source", "commons")),
-        ))
+    products, errors = load_catalog_yaml(ROOT / "samples" / "catalog.yaml", cfg["products_dir"])
     if errors:
         print("Catalog errors:\n  " + "\n  ".join(errors))
         return 1

@@ -72,6 +72,7 @@ estimate:
 budget:
   max_real_per_run: 5
   max_real_per_day: 20
+  timezone: Asia/Tashkent       # hosted: when the day starts for max_real_per_day (local kiosk: the PC's clock)
   rate_limit_retry_wait_s: 20   # wait once, retry once, then stop and report
   usage_csv: data/usage.csv
   cache_dir: data/cache
