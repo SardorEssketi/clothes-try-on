@@ -114,6 +114,18 @@ export default function App() {
       </KioskFrame>
     )
   }
+  // Hosted: without a valid device key every photo would be refused (401), so say it now, not
+  // after the visitor has chosen an outfit and posed.
+  if (config?.hosted && !config.device) {
+    return (
+      <KioskFrame>
+        <div className="flex h-full flex-col items-center justify-center gap-gap p-gap-xl text-center">
+          <h1 className="text-title font-semibold">{t('setup.title', lang)}</h1>
+          <p className="text-lead text-muted-foreground">{t('setup.body', lang)}</p>
+        </div>
+      </KioskFrame>
+    )
+  }
   if (!config || !warm) {
     return (
       <KioskFrame>

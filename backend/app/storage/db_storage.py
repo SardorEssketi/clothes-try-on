@@ -19,7 +19,7 @@ class DbStorage(StorageAdapter):
         self.base_url = base_url.rstrip("/")
         self.ttl = timedelta(hours=ttl_hours)
         with db.connect() as c:
-            c.execute(f"CREATE TABLE IF NOT EXISTS result_images (token TEXT PRIMARY KEY, image {db.blob_type} NOT NULL,"
+            c.create_table(f"CREATE TABLE IF NOT EXISTS result_images (token TEXT PRIMARY KEY, image {db.blob_type} NOT NULL,"
                       " mime TEXT NOT NULL, expires_at TEXT NOT NULL)")
 
     def _link(self, token: str, expires: datetime) -> StoredResult:

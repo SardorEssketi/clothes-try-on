@@ -160,6 +160,7 @@ def kiosk_config(request: Request) -> dict:
         "device": device,
         "expected_generation_s": expected_generation_s(),
         "engine": "openai" if REAL else "mock",
+        "hosted": CLOUD,
         "max_items": max_items(),
         "slots": [
             {"id": sl.id, "labels": sl.labels, "max_items": sl.max_items,

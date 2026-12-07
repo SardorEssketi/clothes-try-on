@@ -34,7 +34,7 @@ class KioskLocal(BaseModel):
 
 
 def _device_table(c) -> None:
-    c.execute("CREATE TABLE IF NOT EXISTS kiosk_devices (device TEXT PRIMARY KEY, data TEXT NOT NULL)")
+    c.create_table("CREATE TABLE IF NOT EXISTS kiosk_devices (device TEXT PRIMARY KEY, data TEXT NOT NULL)")
 
 
 def _local(device: str | None = None) -> dict[str, Any]:

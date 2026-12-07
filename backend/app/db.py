@@ -12,6 +12,10 @@ from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 
+SCHEMA_LOCK = 0x736368656D61          # "schema": any table creation
+BUDGET_LOCK = 0x6B696F736B           # "kiosk": the daily cap's count-then-insert
+
+
 class Conn:
     def __init__(self, raw: Any, pg: bool):
         self.raw = raw
@@ -28,6 +32,13 @@ class Conn:
                 cur.executemany(sql.replace("?", "%s"), [tuple(r) for r in rows])
         else:
             self.raw.executemany(sql, rows)
+
+    def create_table(self, sql: str) -> None:
+        """CREATE TABLE IF NOT EXISTS, safe when two requests do it at once. Postgres is not: two
+        first requests on a fresh database both create the table and one fails
+        (UniqueViolation on pg_type_typname_nsp_index), so creation is serialised by a lock."""
+        self.lock(SCHEMA_LOCK)
+        self.execute(sql)
 
     def lock(self, key: int) -> None:
         """Serialise a check-then-insert across concurrent requests (Postgres; SQLite has one

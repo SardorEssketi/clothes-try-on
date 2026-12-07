@@ -193,6 +193,13 @@ const strings = {
     ru: 'Дневной лимит исчерпан. Обратитесь к сотруднику.',
     en: 'Today’s limit is reached. Please ask a staff member.',
   },
+  // hosted: a screen opened without its device link (or with an old key)
+  'setup.title': { uz: 'Bu ekran sozlanmagan', ru: 'Этот экран не настроен', en: 'This screen is not set up' },
+  'setup.body': {
+    uz: "Kioskni qurilma havolasi bilan bir marta oching: /?device=…&key=…. Administratorga murojaat qiling.",
+    ru: 'Откройте киоск один раз по ссылке устройства: /?device=…&key=…. Обратитесь к администратору.',
+    en: 'Open the kiosk once with its device link: /?device=…&key=…. Please ask the administrator.',
+  },
   'offline.title': { uz: "Internet aloqasi yo'q", ru: 'Нет подключения к интернету', en: 'No internet connection' },
   'offline.body': {
     uz: "Aloqa tiklanishi bilan davom etamiz",

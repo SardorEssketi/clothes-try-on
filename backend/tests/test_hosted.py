@@ -208,3 +208,25 @@ def test_prefixed_neon_variable_is_found(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("STORAGE_DATABASE_URL", "postgresql://u@h/db")
     assert database_url() == "postgresql://u@h/db"
+
+
+def test_tables_created_by_parallel_first_requests(any_db):
+    """Two first requests on a fresh database both create the tables. On Postgres that used to fail
+    one of them (UniqueViolation on pg_type_typname_nsp_index, seen on Vercel)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def first_request(_):
+        BudgetGuard(any_db, None, 20)
+        DbUsageLog(any_db)
+        DbResultCache(any_db)
+        DbStorage(any_db, "https://x.test", 24)
+        return True
+
+    with ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(first_request, range(8)))
+
+
+def test_config_says_hosted_and_which_screen(hosted):
+    assert hosted.get("/api/config").json()["hosted"] is True
+    assert hosted.get("/api/config").json()["device"] is None
+    assert hosted.get("/api/config", headers=LOBBY).json()["device"] == "lobby"

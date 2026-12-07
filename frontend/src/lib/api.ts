@@ -21,6 +21,10 @@ export interface KioskConfig {
   /** Usual generation time in seconds (median of recent real runs), for the progress bar. */
   expected_generation_s: number
   engine: 'mock' | 'openai'
+  /** True when the backend runs hosted (Vercel): every screen then needs a device key. */
+  hosted?: boolean
+  /** Hosted: this screen's device code (null when the screen has no valid key). Local kiosk: null. */
+  device?: string | null
   currency: string
   max_items: number
   slots: SlotConfig[]

@@ -18,7 +18,7 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
-from app.db import Database, as_bytes
+from app.db import BUDGET_LOCK, Database, as_bytes
 from app.engines.base import GenerationResult, OutfitItem
 from app.engines.prompt import build_prompt
 
@@ -55,7 +55,7 @@ class BudgetGuard:
         self.tz = tz
         self.run_count = 0
         with self.db.connect() as c:
-            c.execute("CREATE TABLE IF NOT EXISTS real_calls (ts TEXT NOT NULL, day TEXT NOT NULL)")
+            c.create_table("CREATE TABLE IF NOT EXISTS real_calls (ts TEXT NOT NULL, day TEXT NOT NULL)")
 
     def _now(self) -> datetime:
         return datetime.now(self.tz)
@@ -87,7 +87,7 @@ class BudgetGuard:
         now = self._now()
         day = now.date().isoformat()
         with self.db.connect() as c:
-            c.lock(0x6B696F736B)                  # "kiosk"
+            c.lock(BUDGET_LOCK)
             if self._count(c, day) >= self.max_per_day:
                 raise BudgetExceeded(f"daily cap reached ({self.max_per_day} real generations today)")
             c.execute("INSERT INTO real_calls VALUES (?, ?)", (now.isoformat(), day))
@@ -147,7 +147,7 @@ class DbResultCache:
     def __init__(self, db: Database):
         self.db = db
         with db.connect() as c:
-            c.execute(f"CREATE TABLE IF NOT EXISTS result_cache (key TEXT PRIMARY KEY, image {db.blob_type} NOT NULL,"
+            c.create_table(f"CREATE TABLE IF NOT EXISTS result_cache (key TEXT PRIMARY KEY, image {db.blob_type} NOT NULL,"
                       " meta TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
 
     def get(self, key: str) -> GenerationResult | None:
@@ -266,7 +266,7 @@ class DbUsageLog:
         self.db = db
         cols = ", ".join(f"{c} TEXT" for c in CSV_FIELDS)
         with db.connect() as c:
-            c.execute(f"CREATE TABLE IF NOT EXISTS usage_log ({cols})")
+            c.create_table(f"CREATE TABLE IF NOT EXISTS usage_log ({cols})")
 
     def write(self, **kw: Any) -> None:
         row = usage_row(**kw)
