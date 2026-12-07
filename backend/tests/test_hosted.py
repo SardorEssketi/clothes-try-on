@@ -16,6 +16,7 @@ from PIL import Image
 import app.db as dbmod
 import app.main as main
 from app.budget import BudgetExceeded, BudgetGuard, DbResultCache, DbUsageLog
+from app.catalog.db_catalog import DbCatalog
 from app.catalog.yaml_file import DEFAULT_FILE, YamlCatalog
 from app.cloud import check_device, device_keys, public_base_url
 from app.db import Database
@@ -49,9 +50,36 @@ def any_db(request, tmp_path):
         c.execute(f"DROP SCHEMA {schema} CASCADE")
 
 
+class FakeBlobResponse:
+    """What httpx.get returns for a product photo on the Blob CDN."""
+    def __init__(self, url: str):
+        self.url = url
+        buf = io.BytesIO()
+        Image.new("RGB", (600, 800), (200, 30, 30)).save(buf, "JPEG")
+        self.content = buf.getvalue()
+
+    def raise_for_status(self):
+        return None
+
+
+def blob_url(name: str) -> str:
+    return f"https://store1.public.blob.vercel-storage.com/products/{name}-{secrets.token_hex(4)}.jpg"
+
+
+def add_product(db, pid="top_women_1", **kw):
+    data = {"name": "Silk blouse", "category": "top", "gender": "women", "type": "blouse",
+            "photo_url": blob_url(pid)} | kw
+    return DbCatalog(db).create(data, product_id=pid)
+
+
 @pytest.fixture
-def hosted(monkeypatch, any_db):
-    """The API as it runs on Vercel: env set, database = a fresh SQLite file, caches rebuilt."""
+def hosted(monkeypatch, any_db, tmp_path):
+    """The API as it runs on Vercel: env set, a fresh database with one product, caches rebuilt.
+    Product photos are 'downloaded' from Blob by a stand-in for httpx.get."""
+    import app.catalog.db_catalog as dbcat
+    monkeypatch.setattr(dbcat.httpx, "get", lambda url, **kw: FakeBlobResponse(url))
+    monkeypatch.setattr(dbcat.tempfile, "gettempdir", lambda: str(tmp_path))
+    add_product(any_db)
     monkeypatch.setenv("KIOSK_MODE", "cloud")
     monkeypatch.setenv("KIOSK_DEVICES", KEYS)
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://kiosk.example.com")
@@ -110,11 +138,51 @@ def test_generate_stores_result_in_database_with_https_link(hosted):
     assert hosted.get(body["image_url"]).status_code == 404
 
 
-def test_catalog_comes_from_yaml_without_seeding(hosted):
+def test_catalog_comes_from_the_products_table(hosted, any_db):
     products = hosted.get("/api/catalog", params={"section": "women"}).json()["products"]
-    assert any(p["id"] == "top_women_1" for p in products)
-    r = hosted.get("/api/products/top_women_1/image")
-    assert r.status_code == 200 and "s-maxage" in r.headers["cache-control"]
+    assert [p["id"] for p in products] == ["top_women_1"]
+    p = products[0]
+    assert p["image_url"].startswith("https://store1.public.blob.vercel-storage.com/")
+    assert p["price"] is None and p["name"]["ru"] == "Silk blouse" and p["subtype"] == "blouse"
+    r = hosted.get("/api/products/top_women_1/image", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == p["image_url"]
+    assert hosted.get("/api/catalog", params={"section": "men"}).json()["products"] == []
+
+
+def test_hidden_products_are_not_on_the_kiosk_or_tried_on(hosted, any_db):
+    DbCatalog(any_db).update("top_women_1", {"visible": False})
+    assert hosted.get("/api/catalog", params={"section": "women"}).json()["products"] == []
+    assert hosted.get("/api/products/top_women_1/image").status_code == 404
+    assert generate(hosted, LOBBY).status_code in (400, 404)
+
+
+def test_unisex_shown_in_both_sections_in_upload_order(hosted, any_db):
+    add_product(any_db, "scarf_1", category="accessories", gender="unisex", type="scarf", name=None)
+    women = [p["id"] for p in hosted.get("/api/catalog", params={"section": "women"}).json()["products"]]
+    men = [p["id"] for p in hosted.get("/api/catalog", params={"section": "men"}).json()["products"]]
+    assert women == ["top_women_1", "scarf_1"] and men == ["scarf_1"]
+
+
+def test_db_catalog_crud_and_lists(any_db):
+    cat = DbCatalog(any_db)
+    a = cat.create({"category": "bottom", "gender": "men", "photo_url": blob_url("a"),
+                    "sizes": ["S", "M"], "colours": ["black"]})
+    assert a["name"] is None and a["sizes"] == ["S", "M"] and a["colours"] == ["black"] and a["visible"]
+    b = cat.update(a["id"], {"name": "Jeans", "sizes": [], "visible": False, "id": "hacked", "nope": 1})
+    assert b["id"] == a["id"] and b["name"] == "Jeans" and b["sizes"] == [] and not b["visible"]
+    assert [r["id"] for r in cat.list_all(gender="men")] == [a["id"]] and cat.list_all(category="top") == []
+    assert cat.list_products() == []                     # hidden
+    assert cat.delete(a["id"])["photo_url"] == a["photo_url"] and cat.get(a["id"]) is None
+    assert cat.delete(a["id"]) is None
+
+
+def test_only_blob_urls_are_downloaded():
+    from app.blobstore import is_blob_url
+    assert is_blob_url("https://abc.public.blob.vercel-storage.com/products/x.jpg")
+    for bad in ("http://abc.public.blob.vercel-storage.com/x.jpg", "https://evil.com/x.jpg",
+                "https://public.blob.vercel-storage.com.evil.com/x", "https://u:p@abc.public.blob.vercel-storage.com/x",
+                "file:///etc/passwd", "", None):
+        assert not is_blob_url(bad), bad
 
 
 # ---- per-screen settings ----
@@ -230,3 +298,38 @@ def test_config_says_hosted_and_which_screen(hosted):
     assert hosted.get("/api/config").json()["hosted"] is True
     assert hosted.get("/api/config").json()["device"] is None
     assert hosted.get("/api/config", headers=LOBBY).json()["device"] == "lobby"
+
+
+# ---- one-time import ----
+
+def test_import_products_is_idempotent(any_db, monkeypatch, tmp_path, capsys):
+    from cli import import_products
+    monkeypatch.setenv("DATABASE_URL", str(any_db.target))
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "test-token")
+    uploads = []
+
+    def fake_upload(pathname, data, mime):
+        uploads.append((pathname, mime, len(data)))
+        return blob_url(pathname.replace("/", "_"))
+
+    args = ["--env-file", str(tmp_path / "none.env")]
+    assert import_products.main(args + ["--dry-run"], upload=fake_upload) == 0
+    assert uploads == [] and DbCatalog(any_db).list_all() == []
+    assert import_products.main(args, upload=fake_upload) == 0
+    first = DbCatalog(any_db).list_all()
+    from app.catalog.yaml_file import load_catalog_yaml
+    yaml_ids = [p.id for p in load_catalog_yaml(DEFAULT_FILE, "samples/products")[0]]   # file order
+    assert first and [r["id"] for r in first] == [i for i in yaml_ids if i in {r["id"] for r in first}]
+    assert all(r["photo_url"].startswith("https://") and r["type"] and r["visible"] for r in first)
+    assert all(p.startswith("products/") and n > 0 for p, _, n in uploads)
+    n = len(uploads)
+    assert import_products.main(args, upload=fake_upload) == 0       # second run: nothing new
+    assert len(uploads) == n and DbCatalog(any_db).list_all() == first
+    assert "already there" in capsys.readouterr().out
+
+
+def test_import_needs_the_blob_token(any_db, monkeypatch, tmp_path):
+    from cli import import_products
+    monkeypatch.setenv("DATABASE_URL", str(any_db.target))
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    assert import_products.main(["--env-file", str(tmp_path / "none.env")], upload=None) == 1

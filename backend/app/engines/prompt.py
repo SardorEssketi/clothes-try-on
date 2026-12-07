@@ -22,5 +22,6 @@ def build_prompt(outfit: list[OutfitItem]) -> str:
         f"Images 2 to {len(outfit) + 1} are products to dress this person in:"
     ]
     for i, item in enumerate(outfit, start=2):
-        lines.append(f"- Image {i}: {item.name} ({item.subtype}), worn {item.worn}.")
+        what = f"{item.name} ({item.subtype})" if item.subtype and item.subtype != item.name else item.name
+        lines.append(f"- Image {i}: {what}, worn {item.worn}.")
     return "\n".join(lines) + "\n\n" + FIXED_RULES

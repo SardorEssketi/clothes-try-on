@@ -10,9 +10,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from functools import lru_cache
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw
 from pydantic import BaseModel
@@ -187,9 +188,9 @@ def kiosk_local(body: KioskLocal, request: Request) -> dict:
 def list_catalog(section: str | None = Query(None, pattern="^(men|women|unisex)$")) -> dict:
     """Products for a section, plus which slots have any (tabs for empty slots are hidden).
     Products without an image yet are left out: they cannot be shown or tried on."""
-    items = [p for p in catalog().list_products(section=section) if catalog().image_file(p) is not None]
+    items = [p for p in catalog().list_products(section=section) if catalog().has_image(p)]
     return {
-        "products": [p.to_dict() | {"image_url": f"/api/products/{p.id}/image"} for p in items],
+        "products": [p.to_dict() | {"image_url": catalog().image_url(p)} for p in items],
         "slots_with_products": sorted({p.category for p in items}),
     }
 
@@ -199,6 +200,10 @@ def product_image(product_id: str):
     p = catalog().get_product(product_id)
     if p is None:
         raise HTTPException(404, "unknown product")
+    if CLOUD:                                  # hosted: the photo is on the Blob CDN
+        if not catalog().has_image(p):
+            raise HTTPException(404, "no image")
+        return RedirectResponse(catalog().image_url(p), status_code=307)
     f = catalog().image_file(p)
     if f is not None:
         # Hosted: let the CDN keep product images, so they are not served by the function each time.
@@ -264,9 +269,12 @@ def generate(request: Request, photo: UploadFile = File(...), outfit: str = Form
     errors = rules().validate(products, max_items())
     if errors:
         raise HTTPException(400, "; ".join(errors))
-    items = [OutfitItem(product_id=p.id, name=p.name["en"], slot=p.category, subtype=p.subtype,
-                        worn=rules().worn(p), image=catalog().image_file(p))
-             for p in rules().layered(products)]
+    try:
+        items = [OutfitItem(product_id=p.id, name=p.name.get("en") or p.subtype or p.category, slot=p.category,
+                            subtype=p.subtype, worn=rules().worn(p), image=catalog().image_file(p))
+                 for p in rules().layered(products)]
+    except httpx.HTTPError:                    # hosted: a product photo could not be downloaded from Blob
+        raise HTTPException(502, "a product photo could not be loaded")
     if any(i.image is None for i in items):
         raise HTTPException(400, "a selected product has no image")
 

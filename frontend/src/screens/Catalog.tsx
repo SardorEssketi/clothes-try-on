@@ -59,6 +59,8 @@ export function Catalog({
   const [busy, setBusy] = useState(false)
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   const slotLabel = (id: string) => config.slots.find((s) => s.id === id)?.labels[lang] ?? id
+  /** Hosted products may have no name: show the category instead. */
+  const nameOf = (p: Product) => p.name[lang] || slotLabel(p.category)
 
   useEffect(() => {
     if (!slots.some((s) => s.id === tab)) setTab(slots[0]?.id ?? '')
@@ -131,7 +133,7 @@ export function Catalog({
                   const selected = outfit.includes(p.id)
                   return (
                     <ProductCard key={p.id} selected={selected} onClick={() => toggle(p)}>
-                      <ProductCardImage src={p.image_url} alt={p.name[lang]}>
+                      <ProductCardImage src={p.image_url} alt={nameOf(p)}>
                         {selected && (
                           <ProductCardBadge>
                             <Check className="size-6" />
@@ -141,10 +143,12 @@ export function Catalog({
                       </ProductCardImage>
                       <ProductCardContent>
                         <ProductCardHeader>
-                          <ProductCardTitle>{p.name[lang]}</ProductCardTitle>
-                          <ProductCardSubtitle>
-                            {PRICE.format(p.price)} {t('price.currency', lang)}
-                          </ProductCardSubtitle>
+                          <ProductCardTitle>{nameOf(p)}</ProductCardTitle>
+                          {p.price != null && (
+                            <ProductCardSubtitle>
+                              {PRICE.format(p.price)} {t('price.currency', lang)}
+                            </ProductCardSubtitle>
+                          )}
                         </ProductCardHeader>
                       </ProductCardContent>
                     </ProductCard>
@@ -189,7 +193,7 @@ export function Catalog({
               if (!p) return null
               return (
                 <Chip key={id} variant="outline" dismissible dismissLabel={t('tray.remove', lang)} onDismiss={() => toggle(p)} className="max-w-[460px]">
-                  {p.name[lang]}
+                  {nameOf(p)}
                 </Chip>
               )
             })

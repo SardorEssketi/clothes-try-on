@@ -6,8 +6,10 @@ from app.config import path, settings
 def get_catalog() -> CatalogAdapter:
     cfg = settings()["catalog"]
     if is_cloud():
-        from app.catalog.yaml_file import DEFAULT_FILE, YamlCatalog
-        return YamlCatalog(DEFAULT_FILE, cfg["products_dir"], prepped_dir=path(cfg["prepped_dir"]))
+        # Hosted: the products the owner manages in the admin panel (cli.import_products loads the samples).
+        from app.catalog.db_catalog import DbCatalog
+        from app.db import get_db
+        return DbCatalog(get_db())
     if cfg["adapter"] == "sample":
         from app.catalog.sample import SampleCatalog
         return SampleCatalog(path(cfg["db_path"]), prepped_dir=path(cfg["prepped_dir"]))

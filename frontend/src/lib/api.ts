@@ -44,7 +44,9 @@ export interface Product {
   category: string
   subtype: string
   section: Section
-  price: number
+  /** null for hosted products (no price is shown). */
+  price: number | null
+  colours?: string[]
   sizes: string[]
   image_path: string
   image_url: string
