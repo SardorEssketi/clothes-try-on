@@ -1,0 +1,212 @@
+# Try-On Kiosk
+
+An in-store touchscreen app. A visitor picks an outfit and stands in front of a camera. The app then generates an image of them wearing the outfit.
+
+- **Backend:** Python 3.12 + FastAPI + SQLite (`backend/`)
+- **Frontend:** React + Vite + Tailwind v4 + shadcn/ui (`frontend/`), portrait 1080×1920
+- **Config:** `config/settings.yaml` (engine, profiles, caps, storage) and `config/slots.yaml` (outfit slots)
+- **UI strings:** `frontend/src/i18n/strings.ts` (uz / ru / en)
+- **Theme tokens:** `frontend/src/theme/theme.css` (the only place for colours, radius, spacing and type)
+
+All development and tests use the **MockEngine** (no API calls, zero cost). Real OpenAI calls only run when you pass an explicit `--real` flag (smoke test CLI or `cli.serve`).
+
+## Detected machine
+
+Windows 11 Pro, PowerShell. Python 3.12.6 (launcher `py -3.12`), Node 24.14, npm 11.9, git 2.53.
+All commands below are for **PowerShell**, run from the project root `D:\scripts\clothes_try-on_photo`.
+
+## One-time install
+
+```powershell
+# 1. Secrets: create .env from the example and put your key in it (never commit .env)
+Copy-Item .env.example .env      # skip if .env already exists
+notepad .env                     # OPENAI_API_KEY=sk-...
+
+# 2. Backend
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install --upgrade pip
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python -m cli.seed_catalog      # loads samples/catalog.yaml into data/kiosk.sqlite
+cd ..
+
+# 3. Frontend
+cd frontend
+npm install
+cd ..
+```
+
+## Run (two terminals)
+
+```powershell
+# Terminal 1 - backend API on http://127.0.0.1:8000 (MockEngine: free, no API calls)
+cd backend
+.\.venv\Scripts\python -m cli.serve
+#   add --lan  so phones on the Wi-Fi can open the QR link (see the firewall note below)
+#   add --real to use OpenAI: prints the caps and cost per photo, asks you to type YES
+
+# Terminal 2 - kiosk UI on http://localhost:5173
+cd frontend
+npm run dev
+```
+
+Open http://localhost:5173. The page scales a 1080×1920 portrait canvas to fit the window. On the kiosk screen, use the browser in fullscreen (F11) or kiosk mode.
+
+> **LAN mode (QR links):** phones on the Wi-Fi must reach the backend. To allow that, start it with `python -m cli.serve --lan` and allow port 8000 through Windows Firewall:
+> `New-NetFirewallRule -DisplayName "Try-On Kiosk 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private` (run once, as Administrator).
+
+## Tests (MockEngine only)
+
+```powershell
+cd backend
+.\.venv\Scripts\python -m pytest
+```
+
+```powershell
+cd frontend
+npm run build      # type-check + production build
+```
+
+## Engine smoke test (Milestone 1)
+
+2 people × 2 outfits, defined in `samples/smoke_outfits.yaml`. Writes an HTML report to `reports/` (git-ignored).
+
+```powershell
+cd backend
+.\.venv\Scripts\python -m cli.smoke_test            # MockEngine: free, no API calls
+.\.venv\Scripts\python -m cli.smoke_test --real     # OpenAI, "test" profile: prints calls + estimated cost, asks you to type YES
+```
+
+Real calls run one at a time and stop at the caps (5 per run, 20 per day). On a rate-limit error the run waits and retries once, then stops and reports. Identical requests are served from `data/cache/` at no cost. Each call's tokens and cost are logged to `data/usage.csv`.
+
+## Kiosk flow (Milestone 2, MockEngine)
+
+Attract loop (tap to start) -> catalog (opens on Women; one-tap Women/Men switch at the top; products without an image yet are hidden) + outfit tray -> camera (body outline, 3-2-1) -> generating -> result with QR.
+- Startup: the kiosk shows "Getting ready" for about 10 s while the pose model loads and runs once.
+  On the GPU the model's first detection freezes the page for 5-9 s (shader compile, measured on an
+  RTX 4050); doing it at startup means a visitor never sees the camera screen freeze.
+- Start screen: only clothes roll (tops, outerwear, bottoms, one-pieces), mixed across categories.
+- Catalog tabs: drag the row with a finger or mouse (with momentum; mouse wheel scrolls it too). A tab is
+  selected only by a tap; starting a drag on a tab no longer switches tabs.
+- Generating screen: an **estimated** progress bar (OpenAI reports no progress). It follows the usual
+  generation time, the median of the last 20 real runs with the current model in `data/usage.csv`
+  (20 s before the first run; the mock delay on the mock engine), and jumps to 100% when the image arrives.
+
+Any screen except attract and generating asks "Are you still there?" after 50 s without a touch and returns to the start at 60 s (`kiosk.idle_reset_s`).
+
+- In MockEngine mode the result is a grey copy of the photo labelled "MOCK RESULT", after a 4 s pause (`kiosk.mock_delay_s`) so the generating screen can be seen.
+- No camera on this PC? The camera screen offers **Test photo: woman / man** (MockEngine only), using `samples/people/`.
+- The captured photo is written to `data/captures/` only for the duration of the call, then deleted.
+- UI components come from 21st.dev (search + fetch, adapted for touch): hero-3, originui dialog, balick segmented-control, kuratlielia tabs, deltacomponents product-card, HextaUI chip, unlumen animate-digits, starc007 image-generation, kevingirelli qr-code. Each file names its source at the top.
+
+## Quality (Milestone 3)
+
+- **Framing check** (browser, MediaPipe Pose Landmarker lite, Apache-2.0; model and WASM served from
+  `frontend/public/mediapipe/`, no internet). The visitor can stand anywhere: the 2:3 photo area follows them,
+  and the outline is only a guide. Passes when the body points the **outfit** needs are inside the photo
+  with a small margin:
+  - shoes selected: down to the feet; bottom or one-piece: down to the ankles; otherwise: head to hips;
+  - the head always (eyes, nose, mouth and the estimated top of the head); exactly one person.
+  - One hint at a time, in large text: the first rule that fails.
+  - Tolerances in `config/settings.yaml` -> `framing`: `margin` 0.02, `min_visibility` 0.3, `hold_s` 0.8.
+- **Hidden settings screen** (staff): press and hold the **top-left corner of the start screen for 3 s**.
+  Camera device, rotation 0 / 90 / 270 (a webcam mounted sideways, long side vertical), mirror preview
+  on/off, debug overlay on/off (landmarks: green = needed and OK, red = failing; the failing rule is
+  printed on top), and a **field-of-view tool**: stand in view, set your height and distance, and it
+  shows the vertical field of view and the distance needed for a full-body shot. Saved on this machine
+  in `data/kiosk_local.json` (only the kiosk itself can save; defaults in `config/settings.yaml` -> `camera`).
+  The camera is always asked for its highest resolution.
+- **Hands-free photo**: framed for `framing.hold_s` (a bar fills under the hint), then the 3-2-1 starts
+  by itself. Stepping out during the countdown stops it. The button still works; `hold_s: 0` turns this off.
+- **Burst of 5 frames** 120 ms apart after the countdown; the best-framed, sharpest frame is kept. If no
+  frame is well framed, the visitor is told what to fix and tries again.
+- **Product image prep**: `python -m cli.prep_products` (trim the white border, centre on a white 1024 px
+  square). Output in `data/products/`, used by the UI and engine; originals untouched. It lists images
+  whose background is not plain white. Background removal is skipped for now; the hook is
+  `BackgroundRemover` in `app/imaging/product_prep.py`, selected by `product_prep.background_removal`.
+- **Face drift check** (OpenCV Zoo YuNet + SFace; get the models with `python -m cli.fetch_face_models`):
+  after each generation the visitor's face is compared with the face in the result (cosine similarity).
+  - `test` profile: **measure only**. The score goes to the `face_similarity` column of the usage CSV; never regenerates.
+  - `final` profile: below `quality.face_drift.min_similarity` (0.40) it **regenerates once** (one extra
+    paid call, counted in the caps, skipped when the cap is reached) and keeps the closer result.
+  - No face found in either image: not judged, no regeneration. Only the score is kept; no face data.
+  - Calibration (M1 smoke-test results, no API calls): same person 0.51-0.89, different people <= 0.19.
+    0.40 catches "a different face", not subtle drift (man/mixed, visibly drifted, scored 0.67).
+    Recalibrate from the CSV once there are more real results.
+
+## Sample packshots
+
+`python -m cli.packshots --dry-run` lists the products with `image_source: generated` that have no image
+yet, with the estimate. Measured on gpt-image-2.6-sunburst, low, 1024x1536: 664 output tokens, **$0.0205
+per image** (gpt-image-2 used 158 tokens, $0.005). Without `--dry-run` it asks for YES and stays within the caps.
+All sample products can be removed with `python -m cli.seed_catalog --remove-samples`.
+
+## Sample images
+
+| Folder | What | Git |
+|---|---|---|
+| `samples/people/` | Full-body photos of test people: standing, facing the camera, head and feet in frame, plain background | **ignored**, never committed |
+| `samples/products/` | One image per product, named as in `samples/catalog.yaml` (e.g. `top_women_1.jpg`; `.jpg/.jpeg/.png/.webp` all work) | committed |
+
+Until a product image exists, the UI shows a placeholder. Run `python -m cli.seed_catalog` again to see which images are still missing.
+
+## Layout
+
+```
+config/            settings.yaml, slots.yaml
+backend/app/       catalog/ (CatalogAdapter, SampleCatalog), outfit/ (slot rules),
+                   engines/ (TryOnEngine, MockEngine; OpenAIEngine in M1),
+                   storage/ (StorageAdapter, LanStorage), budget/, imaging/, main.py
+backend/cli/       seed_catalog.py, smoke_test.py, serve.py (kiosk server, --real / --lan)
+backend/tests/     pytest, MockEngine only
+frontend/src/      theme/theme.css, i18n/strings.ts, screens/ (one file per kiosk screen),
+                   components/ui/ (21st components), hooks/useIdleReset.ts, lib/api.ts
+samples/           catalog.yaml, people/ (ignored), products/
+data/              (ignored) sqlite, cache, results, usage CSV
+```
+
+## QR and privacy (Milestone 4)
+
+**Download page.** The QR code opens `http://<kiosk LAN IP>:8000/r/<token>?l=<kiosk language>` on the
+visitor's phone (the backend must run with `--lan`, see above). The page is part of the frontend build
+(`frontend/download.html`, strings in `src/i18n/strings.ts`), so **run `npm run build` once** before phones
+can open it. It shows the image, **Download photo** (file `try-on-<date>.jpg`), **Share** (where the phone
+supports it), when the image will be deleted, and **Delete now**. Expired, deleted and unknown links show
+"This link has expired". No analytics and no third-party requests; responses are `no-store`, `noindex`,
+`no-referrer`, with a strict Content-Security-Policy. Links are 128-bit random tokens.
+
+**What is kept, and for how long** (`app/privacy.py`):
+
+| Data | Where | Deleted |
+| --- | --- | --- |
+| Camera photo | `data/captures/` | right after the generation call; crash leftovers after 5 min |
+| Result image | `data/results/` | when the link expires (24 h), or at once with **Delete now** |
+| Cached results | `data/cache/` | after 24 h |
+| Stray result files (crash mid-save) | `data/results/` | after 5 min |
+
+The deletion job runs at server start (crash recovery) and every 10 minutes (`privacy` in
+`config/settings.yaml`). The kiosk browser keeps the photo in memory only and drops it once the result is shown.
+
+**Logs.** No image, face or pose data is logged. `data/usage.csv` holds model, tokens, cost, latency and the
+face similarity number. The server access log replaces result links with `<token>`, because a link
+opens the visitor's image.
+
+**Budget.** `.env`, person photos and all generated images are git-ignored. Real generations are capped
+at 5 per run and 20 per day. Each request is cached by an input hash, and its cost goes to `data/usage.csv`.
+
+## To review before commercial launch
+
+- **Face drift check (SFace + YuNet, OpenCV Zoo).** Weights are Apache-2.0 (SFace) and MIT (YuNet), but
+  OpenCV Zoo does not state what data they were trained on, nor its terms. Have this reviewed.
+  Switch off with `quality.face_drift.checker: none`.
+- **MediaPipe Pose Landmarker** (framing check): Apache-2.0. Google's model card puts identity recognition and
+  surveillance out of scope; the kiosk uses it only to check framing. Keep its licence notice
+  (`frontend/public/mediapipe/NOTICE.md`).
+- **Background removal**: not used. rembg's code is MIT, but the model weights it downloads have unclear
+  (u2net, isnet, birefnet) or non-commercial (BRIA RMBG) licences.
+- **Men/Women pre-selection**: not built; the start screen for it was removed (user decision 2026-12-04),
+  visitors use the switch in the catalog. No gender model found with clearly commercial-use weights and
+  training data.
+
+- **LAN links use plain HTTP.** On the store Wi-Fi, someone watching the network could see a visitor's link
+  and image. Use a separate guest network for the kiosk, or move to the cloud storage adapter (HTTPS) before launch.

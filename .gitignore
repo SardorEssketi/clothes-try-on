@@ -1,0 +1,47 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Person photos (never commit)
+samples/people/*
+!samples/people/.gitkeep
+
+# Runtime data: database, cache, captured photos, generated images, usage logs
+data/*
+!data/.gitkeep
+*.sqlite
+*.sqlite3
+*.db
+
+# Generated / result images anywhere
+**/results/
+**/generated/
+**/captures/
+**/cache/
+reports/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.pytest_tmp/
+
+# MediaPipe WASM runtime, copied from node_modules by scripts/copy-mediapipe.mjs
+frontend/public/mediapipe/wasm/
+
+# Face models for the drift check (python -m cli.fetch_face_models)
+models/

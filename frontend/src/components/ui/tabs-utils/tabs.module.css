@@ -1,0 +1,125 @@
+/*
+ * Styles for the 21st "Animated Tabs" component (kuratlielia/tabs), written locally
+ * (the published helper file needs a 21st API key). Kiosk sizing: 64px+ triggers,
+ * caption-size labels, 64px scroll arrows. Colours come from theme tokens only.
+ */
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.listShell {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.viewport {
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Horizontal drags are handled by the row itself (finger and mouse, with momentum);
+     vertical gestures still scroll the page. No scroll-snap: it pulled the row back. */
+  touch-action: pan-y;
+  overscroll-behavior-x: contain;
+  cursor: grab;
+  user-select: none;
+}
+.viewport:active {
+  cursor: grabbing;
+}
+.viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.listShell[data-left='true'] .viewport {
+  mask-image: linear-gradient(to right, transparent, black 80px);
+}
+.listShell[data-right='true'] .viewport {
+  mask-image: linear-gradient(to left, transparent, black 80px);
+}
+.listShell[data-left='true'][data-right='true'] .viewport {
+  mask-image: linear-gradient(to right, transparent, black 80px, black calc(100% - 80px), transparent);
+}
+
+.list {
+  display: inline-flex;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.trigger {
+  position: relative;
+  flex: none;
+  min-height: var(--touch-min);
+  padding: 0 24px;
+  border-radius: 9999px;
+  border: 0;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 24px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-drag: none;
+  transition: color var(--motion-fast), transform var(--motion-fast);
+}
+.trigger:active {
+  transform: scale(0.95);
+}
+.trigger[data-state='active'] {
+  color: var(--primary-foreground);
+}
+.trigger[data-disabled] {
+  opacity: 0.4;
+}
+
+.selection {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--primary);
+}
+
+.triggerLabel {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scrollButton {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  translate: 0 -50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.scrollButton:active {
+  transform: scale(0.92);
+}
+.scrollButton:disabled {
+  display: none;
+}
+.scrollLeft {
+  left: 0;
+}
+.scrollRight {
+  right: 0;
+}
+
+.content {
+  min-height: 0;
+  outline: none;
+}

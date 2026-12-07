@@ -1,0 +1,182 @@
+# Sample catalog. Loaded into SQLite by:  python -m cli.seed_catalog
+# Image files go in samples/products/ with the name shown in "image"
+# (.jpg, .jpeg, .png or .webp all work; the extension is matched automatically).
+# Prices in UZS.
+#
+# Every product here is sample data: it is stored with is_sample = 1 and can be removed with
+#   python -m cli.seed_catalog --remove-samples
+# image_source says where the original image comes from (default "commons", see CREDITS.md):
+#   generated - packshot made by  python -m cli.packshots  from the English "look" text
+#   provided  - a file you put in samples/products/
+
+products:
+  # ---------- top ----------
+  - {id: top_men_1, category: top, subtype: tshirt, section: men, price: 149000, sizes: [S, M, L, XL],
+     name: {uz: "Qora oversayz futbolka", ru: "Чёрная оверсайз футболка", en: "Black oversized T-shirt"}, image: top_men_1.jpg}
+  - {id: top_men_2, category: top, subtype: tshirt, section: men, price: 289000, sizes: [S, M, L, XL],
+     name: {uz: "Rasmli oq futbolka", ru: "Белая футболка с принтом", en: "White graphic T-shirt"}, image: top_men_2.jpg}
+  - {id: top_women_1, category: top, subtype: shirt, section: women, price: 259000, sizes: [XS, S, M, L],
+     name: {uz: "Oq ko'ylak", ru: "Белая рубашка", en: "White shirt"}, image: top_women_1.jpg}
+  - {id: top_women_2, category: top, subtype: sweater, section: women, price: 339000, sizes: [XS, S, M, L],
+     name: {uz: "Bej sviter", ru: "Бежевый свитер", en: "Beige sweater"}, image: top_women_2.jpg,
+     image_source: generated, look: "a women's beige chunky knit crew-neck sweater with long sleeves"}
+
+  # ---------- outerwear ----------
+  - {id: outerwear_men_1, category: outerwear, subtype: jacket, section: men, price: 690000, sizes: [M, L, XL],
+     name: {uz: "Jinsi kurtka", ru: "Джинсовая куртка", en: "Denim jacket"}, image: outerwear_men_1.jpg}
+  - {id: outerwear_men_2, category: outerwear, subtype: jacket, section: men, price: 1290000, sizes: [M, L, XL],
+     name: {uz: "Qora charm kurtka", ru: "Чёрная кожаная куртка", en: "Black leather jacket"}, image: outerwear_men_2.jpg}
+  - {id: outerwear_women_1, category: outerwear, subtype: trench, section: women, price: 1090000, sizes: [XS, S, M, L],
+     name: {uz: "Bej trench", ru: "Бежевый тренч", en: "Beige trench coat"}, image: outerwear_women_1.jpg}
+  - {id: outerwear_women_2, category: outerwear, subtype: coat, section: women, price: 790000, sizes: [XS, S, M, L],
+     name: {uz: "Qora charm palto", ru: "Чёрное кожаное пальто", en: "Black leather coat"}, image: outerwear_women_2.jpg}
+
+  # ---------- bottom ----------
+  - {id: bottom_men_1, category: bottom, subtype: jeans, section: men, price: 390000, sizes: ["30", "32", "34", "36"],
+     name: {uz: "Ko'k jinsi shim", ru: "Синие джинсы", en: "Blue jeans"}, image: bottom_men_1.jpg}
+  - {id: bottom_men_2, category: bottom, subtype: chinos, section: men, price: 360000, sizes: ["30", "32", "34", "36"],
+     name: {uz: "Bej chinos shim", ru: "Бежевые чиносы", en: "Beige chinos"}, image: bottom_men_2.jpg}
+  - {id: bottom_women_1, category: bottom, subtype: skirt, section: women, price: 320000, sizes: [XS, S, M, L],
+     name: {uz: "Kashtali havorang yubka", ru: "Голубая юбка с вышивкой", en: "Light-blue embroidered skirt"}, image: bottom_women_1.jpg}
+  - {id: bottom_women_2, category: bottom, subtype: trousers, section: women, price: 370000, sizes: [XS, S, M, L],
+     name: {uz: "Qora sharovar shim", ru: "Чёрные шаровары", en: "Black harem trousers"}, image: bottom_women_2.jpg}
+
+  # ---------- one_piece ----------
+  - {id: one_piece_men_1, category: one_piece, subtype: overalls, section: men, price: 520000, sizes: [M, L, XL],
+     name: {uz: "Jinsi kombinezon", ru: "Джинсовый комбинезон", en: "Denim overalls"}, image: one_piece_men_1.jpg}
+  - {id: one_piece_men_2, category: one_piece, subtype: jumpsuit, section: men, price: 560000, sizes: [M, L, XL],
+     name: {uz: "Xaki kombinezon", ru: "Комбинезон цвета хаки", en: "Khaki utility jumpsuit"}, image: one_piece_men_2.jpg}
+  - {id: one_piece_women_1, category: one_piece, subtype: dress, section: women, price: 480000, sizes: [XS, S, M, L],
+     name: {uz: "Qizil atlas platye", ru: "Красное атласное платье", en: "Red satin dress"}, image: one_piece_women_1.jpg}
+  - {id: one_piece_women_2, category: one_piece, subtype: jumpsuit, section: women, price: 510000, sizes: [XS, S, M, L],
+     name: {uz: "Qora kombinezon", ru: "Чёрный комбинезон", en: "Black jumpsuit"}, image: one_piece_women_2.jpg}
+
+  # ---------- shoes ----------
+  - {id: shoes_men_1, category: shoes, subtype: sneakers, section: men, price: 590000, sizes: ["40", "41", "42", "43", "44"],
+     name: {uz: "Qora krossovka", ru: "Чёрные кеды", en: "Black canvas sneakers"}, image: shoes_men_1.jpg}
+  - {id: shoes_men_2, category: shoes, subtype: boots, section: men, price: 790000, sizes: ["40", "41", "42", "43", "44"],
+     name: {uz: "Jigarrang botinka", ru: "Коричневые ботинки", en: "Brown boots"}, image: shoes_men_2.jpg}
+  - {id: shoes_women_1, category: shoes, subtype: heels, section: women, price: 620000, sizes: ["36", "37", "38", "39"],
+     name: {uz: "Qora poshnali sandal", ru: "Чёрные босоножки на каблуке", en: "Black heeled sandals"}, image: shoes_women_1.jpg}
+  - {id: shoes_women_2, category: shoes, subtype: sneakers, section: women, price: 540000, sizes: ["36", "37", "38", "39"],
+     name: {uz: "To'q qizil charm krossovka", ru: "Бордовые кожаные кеды", en: "Burgundy leather sneakers"}, image: shoes_women_2.jpg}
+
+  # ---------- headwear ----------
+  - {id: headwear_men_1, category: headwear, subtype: cap, section: men, price: 129000, sizes: [One size],
+     name: {uz: "To'q ko'k kepka", ru: "Тёмно-синяя бейсболка", en: "Navy baseball cap"}, image: headwear_men_1.jpg}
+  - {id: headwear_men_2, category: headwear, subtype: beanie, section: men, price: 99000, sizes: [One size],
+     name: {uz: "Zaytun rang to'qilgan shapka", ru: "Вязаная шапка оливкового цвета", en: "Olive knit beanie"}, image: headwear_men_2.jpg}
+  - {id: headwear_women_1, category: headwear, subtype: hat, section: women, price: 219000, sizes: [One size],
+     name: {uz: "Somon shlyapa", ru: "Соломенная шляпа", en: "Straw hat"}, image: headwear_women_1.jpg}
+  - {id: headwear_women_2, category: headwear, subtype: beret, section: women, price: 149000, sizes: [One size],
+     name: {uz: "Jigarrang beret", ru: "Коричневый берет", en: "Brown beret"}, image: headwear_women_2.jpg}
+
+  # ---------- bag ----------
+  - {id: bag_men_1, category: bag, subtype: backpack, section: men, price: 450000, sizes: [One size],
+     name: {uz: "Kulrang ryukzak", ru: "Серый рюкзак", en: "Grey canvas backpack"}, image: bag_men_1.jpg}
+  - {id: bag_men_2, category: bag, subtype: messenger, section: men, price: 420000, sizes: [One size],
+     name: {uz: "Kulrang yelka sumkasi", ru: "Серая сумка-мессенджер", en: "Grey messenger bag"}, image: bag_men_2.jpg}
+  - {id: bag_women_1, category: bag, subtype: handbag, section: women, price: 690000, sizes: [One size],
+     name: {uz: "Krem rang to'qima sumka", ru: "Кремовая вязаная сумочка", en: "Cream crochet handbag"}, image: bag_women_1.jpg}
+  - {id: bag_women_2, category: bag, subtype: tote, section: women, price: 390000, sizes: [One size],
+     name: {uz: "Yo'l-yo'l mato sumka", ru: "Полосатая сумка-шоппер", en: "Striped canvas tote"}, image: bag_women_2.jpg}
+
+  # ---------- eyewear ----------
+  - {id: eyewear_men_1, category: eyewear, subtype: sunglasses, section: men, price: 249000, sizes: [One size],
+     name: {uz: "Aviator ko'zoynak", ru: "Очки-авиаторы", en: "Aviator sunglasses"}, image: eyewear_men_1.jpg}
+  - {id: eyewear_men_2, category: eyewear, subtype: glasses, section: men, price: 199000, sizes: [One size],
+     name: {uz: "Qora ramkali ko'zoynak", ru: "Очки в чёрной оправе", en: "Black-frame glasses"}, image: eyewear_men_2.jpg}
+  - {id: eyewear_women_1, category: eyewear, subtype: sunglasses, section: women, price: 269000, sizes: [One size],
+     name: {uz: "Qora cat-eye ko'zoynak", ru: "Чёрные очки «кошачий глаз»", en: "Black cat-eye sunglasses"}, image: eyewear_women_1.jpg}
+  - {id: eyewear_women_2, category: eyewear, subtype: glasses, section: women, price: 219000, sizes: [One size],
+     name: {uz: "Dumaloq ko'zoynak", ru: "Круглые очки в металлической оправе", en: "Round wire glasses"}, image: eyewear_women_2.jpg}
+
+  # ---------- accessories ----------
+  - {id: accessories_men_1, category: accessories, subtype: watch, section: men, price: 890000, sizes: [One size],
+     name: {uz: "Kumush soat", ru: "Серебряные часы", en: "Silver watch"}, image: accessories_men_1.jpg}
+  - {id: accessories_men_2, category: accessories, subtype: belt, section: men, price: 179000, sizes: ["90", "100", "110"],
+     name: {uz: "Qora kamar", ru: "Чёрный ремень", en: "Black belt"}, image: accessories_men_2.jpg}
+  - {id: accessories_women_1, category: accessories, subtype: scarf, section: women, price: 199000, sizes: [One size],
+     name: {uz: "Kashtali to'q qizil sharf", ru: "Бордовый платок с вышивкой", en: "Embroidered burgundy scarf"}, image: accessories_women_1.jpg}
+  - {id: accessories_women_2, category: accessories, subtype: watch, section: women, price: 790000, sizes: [One size],
+     name: {uz: "Retro po'lat soat", ru: "Ретро-часы из стали", en: "Retro steel watch"}, image: accessories_women_2.jpg}
+
+  # ================= everyday basics (packshots generated: image_source generated) =================
+  - {id: top_unisex_tee_white, category: top, subtype: tshirt, section: unisex, price: 99000, sizes: [XS, S, M, L, XL, XXL],
+     name: {uz: "Oq oddiy futbolka", ru: "Белая базовая футболка", en: "White basic T-shirt"}, image: top_unisex_tee_white.jpg,
+     image_source: generated, look: "a plain white crew-neck short-sleeve cotton T-shirt"}
+  - {id: top_unisex_tee_black, category: top, subtype: tshirt, section: unisex, price: 99000, sizes: [XS, S, M, L, XL, XXL],
+     name: {uz: "Qora oddiy futbolka", ru: "Чёрная базовая футболка", en: "Black basic T-shirt"}, image: top_unisex_tee_black.jpg,
+     image_source: generated, look: "a plain black crew-neck short-sleeve cotton T-shirt"}
+  - {id: top_unisex_tee_grey, category: top, subtype: tshirt, section: unisex, price: 99000, sizes: [XS, S, M, L, XL, XXL],
+     name: {uz: "Kulrang oddiy futbolka", ru: "Серая базовая футболка", en: "Grey basic T-shirt"}, image: top_unisex_tee_grey.jpg,
+     image_source: generated, look: "a plain heather-grey crew-neck short-sleeve cotton T-shirt"}
+  - {id: top_men_polo, category: top, subtype: polo, section: men, price: 219000, sizes: [S, M, L, XL],
+     name: {uz: "To'q ko'k polo", ru: "Тёмно-синее поло", en: "Navy polo shirt"}, image: top_men_polo.jpg,
+     image_source: generated, look: "a plain navy men's short-sleeve cotton piqué polo shirt with a two-button placket"}
+  - {id: top_women_polo, category: top, subtype: polo, section: women, price: 199000, sizes: [XS, S, M, L],
+     name: {uz: "Oq polo", ru: "Белое поло", en: "White polo shirt"}, image: top_women_polo.jpg,
+     image_source: generated, look: "a plain white women's fitted short-sleeve cotton piqué polo shirt"}
+  - {id: top_men_shirt, category: top, subtype: shirt, section: men, price: 279000, sizes: [S, M, L, XL],
+     name: {uz: "Havorang ko'ylak", ru: "Голубая рубашка", en: "Light-blue shirt"}, image: top_men_shirt.jpg,
+     image_source: generated, look: "a plain light-blue men's long-sleeve cotton oxford button-down shirt"}
+  - {id: top_women_shirt, category: top, subtype: shirt, section: women, price: 259000, sizes: [XS, S, M, L],
+     name: {uz: "Havorang ko'ylak", ru: "Голубая рубашка", en: "Light-blue shirt"}, image: top_women_shirt.jpg,
+     image_source: generated, look: "a plain light-blue women's long-sleeve cotton button-up shirt with a classic collar"}
+  - {id: top_unisex_hoodie, category: top, subtype: hoodie, section: unisex, price: 329000, sizes: [XS, S, M, L, XL, XXL],
+     name: {uz: "Kulrang xudi", ru: "Серое худи", en: "Grey hoodie"}, image: top_unisex_hoodie.jpg,
+     image_source: generated, look: "a plain grey-melange pullover hoodie with a kangaroo pocket and drawstrings"}
+  - {id: top_unisex_sweater, category: top, subtype: sweater, section: unisex, price: 299000, sizes: [XS, S, M, L, XL, XXL],
+     name: {uz: "To'q ko'k sviter", ru: "Тёмно-синий свитер", en: "Navy sweater"}, image: top_unisex_sweater.jpg,
+     image_source: generated, look: "a plain navy fine-knit crew-neck wool sweater with long sleeves"}
+  - {id: bottom_men_jeans_blue, category: bottom, subtype: jeans, section: men, price: 399000, sizes: ["30", "32", "34", "36"],
+     name: {uz: "Ko'k to'g'ri jinsi shim", ru: "Синие прямые джинсы", en: "Blue straight jeans"}, image: bottom_men_jeans_blue.jpg,
+     image_source: generated, look: "plain mid-blue men's straight-leg five-pocket denim jeans"}
+  - {id: bottom_women_jeans_blue, category: bottom, subtype: jeans, section: women, price: 379000, sizes: ["26", "28", "30", "32"],
+     name: {uz: "Ko'k tor jinsi shim", ru: "Синие джинсы скинни", en: "Blue skinny jeans"}, image: bottom_women_jeans_blue.jpg,
+     image_source: generated, look: "plain mid-blue women's high-waist skinny denim jeans"}
+  - {id: bottom_men_jeans_black, category: bottom, subtype: jeans, section: men, price: 399000, sizes: ["30", "32", "34", "36"],
+     name: {uz: "Qora jinsi shim", ru: "Чёрные джинсы", en: "Black jeans"}, image: bottom_men_jeans_black.jpg,
+     image_source: generated, look: "plain black men's slim-fit five-pocket denim jeans"}
+  - {id: bottom_women_jeans_black, category: bottom, subtype: jeans, section: women, price: 379000, sizes: ["26", "28", "30", "32"],
+     name: {uz: "Qora jinsi shim", ru: "Чёрные джинсы", en: "Black jeans"}, image: bottom_women_jeans_black.jpg,
+     image_source: generated, look: "plain black women's straight-leg high-waist denim jeans"}
+  - {id: bottom_men_chinos, category: bottom, subtype: chinos, section: men, price: 349000, sizes: ["30", "32", "34", "36"],
+     name: {uz: "To'q ko'k chinos shim", ru: "Тёмно-синие чиносы", en: "Navy chinos"}, image: bottom_men_chinos.jpg,
+     image_source: generated, look: "plain navy men's slim cotton chino trousers"}
+  - {id: bottom_women_chinos, category: bottom, subtype: chinos, section: women, price: 339000, sizes: ["26", "28", "30", "32"],
+     name: {uz: "Bej chinos shim", ru: "Бежевые чиносы", en: "Beige chinos"}, image: bottom_women_chinos.jpg,
+     image_source: generated, look: "plain beige women's cotton chino trousers with a straight leg"}
+  - {id: bottom_men_trousers, category: bottom, subtype: trousers, section: men, price: 429000, sizes: ["30", "32", "34", "36"],
+     name: {uz: "Kulrang klassik shim", ru: "Серые классические брюки", en: "Grey tailored trousers"}, image: bottom_men_trousers.jpg,
+     image_source: generated, look: "plain mid-grey men's tailored wool-blend trousers with a front crease"}
+  - {id: bottom_women_trousers, category: bottom, subtype: trousers, section: women, price: 399000, sizes: ["26", "28", "30", "32"],
+     name: {uz: "Qora klassik shim", ru: "Чёрные классические брюки", en: "Black tailored trousers"}, image: bottom_women_trousers.jpg,
+     image_source: generated, look: "plain black women's high-waist tailored straight-leg trousers"}
+  - {id: bottom_men_shorts, category: bottom, subtype: shorts, section: men, price: 199000, sizes: ["30", "32", "34", "36"],
+     name: {uz: "Bej shorti", ru: "Бежевые шорты", en: "Beige chino shorts"}, image: bottom_men_shorts.jpg,
+     image_source: generated, look: "plain beige men's knee-length cotton chino shorts"}
+  - {id: bottom_women_shorts, category: bottom, subtype: shorts, section: women, price: 189000, sizes: ["26", "28", "30", "32"],
+     name: {uz: "Jinsi shorti", ru: "Джинсовые шорты", en: "Denim shorts"}, image: bottom_women_shorts.jpg,
+     image_source: generated, look: "plain light-blue women's high-waist denim shorts"}
+  - {id: bottom_women_skirt, category: bottom, subtype: skirt, section: women, price: 279000, sizes: [XS, S, M, L],
+     name: {uz: "Qora midi yubka", ru: "Чёрная юбка миди", en: "Black midi skirt"}, image: bottom_women_skirt.jpg,
+     image_source: generated, look: "a plain black women's A-line midi skirt"}
+  - {id: outerwear_unisex_denim, category: outerwear, subtype: jacket, section: unisex, price: 590000, sizes: [XS, S, M, L, XL, XXL],
+     name: {uz: "Klassik jinsi kurtka", ru: "Классическая джинсовая куртка", en: "Classic denim jacket"}, image: outerwear_unisex_denim.jpg,
+     image_source: generated, look: "a plain mid-blue classic denim trucker jacket with a button front and two chest pockets"}
+  - {id: outerwear_men_blazer, category: outerwear, subtype: blazer, section: men, price: 890000, sizes: [S, M, L, XL],
+     name: {uz: "To'q ko'k blazer", ru: "Тёмно-синий блейзер", en: "Navy blazer"}, image: outerwear_men_blazer.jpg,
+     image_source: generated, look: "a plain navy men's single-breasted two-button blazer"}
+  - {id: outerwear_women_blazer, category: outerwear, subtype: blazer, section: women, price: 790000, sizes: [XS, S, M, L],
+     name: {uz: "Qora blazer", ru: "Чёрный блейзер", en: "Black blazer"}, image: outerwear_women_blazer.jpg,
+     image_source: generated, look: "a plain black women's single-breasted one-button tailored blazer"}
+  - {id: shoes_unisex_sneakers_white, category: shoes, subtype: sneakers, section: unisex, price: 490000, sizes: ["36", "37", "38", "39", "40", "41", "42", "43", "44"],
+     name: {uz: "Oq krossovka", ru: "Белые кеды", en: "White sneakers"}, image: shoes_unisex_sneakers_white.jpg,
+     image_source: generated, look: "plain white low-top leather sneakers with white laces and a white sole"}
+  - {id: shoes_men_black, category: shoes, subtype: derby, section: men, price: 690000, sizes: ["40", "41", "42", "43", "44"],
+     name: {uz: "Qora tufli", ru: "Чёрные туфли", en: "Black leather shoes"}, image: shoes_men_black.jpg,
+     image_source: generated, look: "plain black men's leather derby shoes with laces"}
+  - {id: shoes_women_black, category: shoes, subtype: loafers, section: women, price: 590000, sizes: ["36", "37", "38", "39", "40"],
+     name: {uz: "Qora loafer tufli", ru: "Чёрные лоферы", en: "Black loafers"}, image: shoes_women_black.jpg,
+     image_source: generated, look: "plain black women's leather loafers with a low heel"}

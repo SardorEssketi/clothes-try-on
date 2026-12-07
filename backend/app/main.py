@@ -1,0 +1,305 @@
+"""Try-On Kiosk API. Run from backend/:  uvicorn app.main:app --port 8000"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import secrets
+import threading
+from contextlib import asynccontextmanager
+from datetime import datetime
+from functools import lru_cache
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageDraw
+from pydantic import BaseModel
+
+from app.budget import BudgetExceeded, GenerationService, build_service
+from app.catalog import CatalogAdapter, get_catalog
+from app.config import path, profile, settings
+from app.engines.base import OutfitItem
+from app.engines.mock_engine import MockEngine
+from app.engines.openai_engine import EngineError, RateLimitStop
+from app.kiosk_local import KioskLocal, camera_and_framing, save_local
+from app.outfit import SlotRules, get_rules
+from app.privacy import install_log_redaction, purge_all, start_purger
+from app.storage import StorageAdapter, get_storage
+
+# Real OpenAI calls only when started with the explicit flag: python -m cli.serve --real
+REAL = os.environ.get("KIOSK_REAL") == "1"
+
+install_log_redaction()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Crash recovery + 24 h retention: purge now, then every few minutes.
+    stop = start_purger(lambda: purge_all(storage(), service().cache))
+    yield
+    stop.set()
+
+
+app = FastAPI(title="Try-On Kiosk", lifespan=lifespan)
+
+# The phone download page is part of the frontend build (frontend/download.html -> dist/).
+DIST = path("frontend/dist")
+if (DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@lru_cache
+def catalog() -> CatalogAdapter:
+    return get_catalog()
+
+
+@lru_cache
+def rules() -> SlotRules:
+    return get_rules()
+
+
+@lru_cache
+def service() -> GenerationService:
+    svc = build_service(real=REAL)
+    if not svc.is_real:
+        svc.engine = MockEngine(delay_s=float(settings()["kiosk"].get("mock_delay_s", 0)))
+    return svc
+
+
+@lru_cache
+def storage() -> StorageAdapter:
+    return get_storage()
+
+
+_one_at_a_time = threading.Lock()
+
+
+def max_items() -> int:
+    return int(profile()["max_items"])
+
+
+@app.get("/api/health")
+def health() -> dict:
+    s = settings()
+    return {"ok": True, "engine": "openai" if REAL else "mock", "profile": s["profile"]}
+
+
+def _tab_position(slot) -> tuple[int, int]:
+    order = settings()["kiosk"].get("tab_order") or []
+    return (order.index(slot.id) if slot.id in order else len(order), slot.layer)
+
+
+def expected_generation_s() -> float:
+    """How long a generation usually takes, for the estimated progress bar: the median of recent
+    real runs with this model; the mock delay on the mock engine; 20 s before any real run."""
+    if not REAL:
+        return float(settings()["kiosk"].get("mock_delay_s", 4)) or 1.0
+    from app.budget.guard import typical_latency
+    t = typical_latency(path(settings()["budget"]["usage_csv"]), profile()["model"])
+    return round(t, 1) if t else 20.0
+
+
+@app.get("/api/config")
+def kiosk_config() -> dict:
+    """Everything the UI needs that comes from config: slots, languages, limits."""
+    s = settings()
+    return {
+        "languages": s["kiosk"]["languages"],
+        "default_language": s["kiosk"]["default_language"],
+        "idle_reset_s": s["kiosk"]["idle_reset_s"],
+        "currency": s["kiosk"]["currency"],
+        "countdown_s": s["kiosk"].get("countdown_s", 3),
+        **camera_and_framing(),
+        "expected_generation_s": expected_generation_s(),
+        "engine": "openai" if REAL else "mock",
+        "max_items": max_items(),
+        "slots": [
+            {"id": sl.id, "labels": sl.labels, "max_items": sl.max_items,
+             "layer": sl.layer, "conflicts": sorted(rules().conflicts_of(sl.id))}
+            for sl in sorted(rules().slots.values(), key=_tab_position)
+        ],
+    }
+
+
+@app.put("/api/kiosk/local")
+def kiosk_local(body: KioskLocal, request: Request) -> dict:
+    """Saved from the hidden settings screen. Only the kiosk machine itself may change it: with
+    --lan the API is reachable from the Wi-Fi, and nobody there should be able to touch the camera."""
+    host = request.client.host if request.client else ""
+    if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        raise HTTPException(403, "settings can only be changed on the kiosk itself")
+    return save_local(body)
+
+
+@app.get("/api/catalog")
+def list_catalog(section: str | None = Query(None, pattern="^(men|women|unisex)$")) -> dict:
+    """Products for a section, plus which slots have any (tabs for empty slots are hidden).
+    Products without an image yet are left out: they cannot be shown or tried on."""
+    items = [p for p in catalog().list_products(section=section) if catalog().image_file(p) is not None]
+    return {
+        "products": [p.to_dict() | {"image_url": f"/api/products/{p.id}/image"} for p in items],
+        "slots_with_products": sorted({p.category for p in items}),
+    }
+
+
+@app.get("/api/products/{product_id}/image")
+def product_image(product_id: str):
+    p = catalog().get_product(product_id)
+    if p is None:
+        raise HTTPException(404, "unknown product")
+    f = catalog().image_file(p)
+    if f is not None:
+        return FileResponse(f)
+    return Response(_placeholder(p.category, p.name.get("en", p.id)), media_type="image/png")
+
+
+def _placeholder(slot: str, label: str) -> bytes:
+    img = Image.new("RGB", (600, 600), (232, 228, 222))
+    d = ImageDraw.Draw(img)
+    d.rectangle([20, 20, 579, 579], outline=(180, 172, 160), width=4)
+    d.text((48, 260), slot.upper(), fill=(90, 84, 76))
+    d.text((48, 300), label[:40], fill=(90, 84, 76))
+    d.text((48, 340), "image missing", fill=(150, 140, 130))
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+class OutfitAdd(BaseModel):
+    outfit: list[str]
+    product_id: str
+
+
+class OutfitRemove(BaseModel):
+    outfit: list[str]
+    product_id: str
+
+
+def _load(ids: list[str]):
+    out = []
+    for i in ids:
+        p = catalog().get_product(i)
+        if p is None:
+            raise HTTPException(404, f"unknown product {i}")
+        out.append(p)
+    return out
+
+
+@app.post("/api/outfit/add")
+def outfit_add(body: OutfitAdd) -> dict:
+    """Apply slot rules. Returns the new outfit (ids) and notice codes for the UI."""
+    product = _load([body.product_id])[0]
+    new, notices = rules().add(_load(body.outfit), product, max_items())
+    return {"outfit": [p.id for p in new], "notices": [n.to_dict() for n in notices]}
+
+
+@app.post("/api/outfit/remove")
+def outfit_remove(body: OutfitRemove) -> dict:
+    return {"outfit": [p.id for p in rules().remove(_load(body.outfit), body.product_id)], "notices": []}
+
+
+@app.post("/api/generate")
+def generate(photo: UploadFile = File(...), outfit: str = Form(...)) -> dict:
+    """One try-on. The captured photo is written to a temp file only for the call, then deleted."""
+    try:
+        ids = json.loads(outfit)
+        assert isinstance(ids, list) and all(isinstance(i, str) for i in ids)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, "outfit must be a JSON list of product ids")
+    products = _load(ids)
+    errors = rules().validate(products, max_items())
+    if errors:
+        raise HTTPException(400, "; ".join(errors))
+    items = [OutfitItem(product_id=p.id, name=p.name["en"], slot=p.category, subtype=p.subtype,
+                        worn=rules().worn(p), image=catalog().image_file(p))
+             for p in rules().layered(products)]
+    if any(i.image is None for i in items):
+        raise HTTPException(400, "a selected product has no image")
+
+    captures = path("data/captures")
+    captures.mkdir(parents=True, exist_ok=True)
+    capture = captures / f"{secrets.token_hex(8)}.jpg"
+    try:
+        capture.write_bytes(photo.file.read())
+        with _one_at_a_time:                     # one generation at a time
+            out = service().generate(capture, items, label="kiosk")
+    except BudgetExceeded as e:
+        raise HTTPException(429, str(e))
+    except RateLimitStop:
+        raise HTTPException(503, "rate limited by the image provider")
+    except EngineError as e:
+        raise HTTPException(502, str(e))
+    finally:
+        capture.unlink(missing_ok=True)          # never keep the visitor's photo
+
+    stored = storage().save(out.result.image, out.result.mime)
+    return {"token": stored.token, "url": stored.url, "image_url": f"/r/{stored.token}/image",
+            "expires_at": stored.expires_at.isoformat(), "latency_s": round(out.result.latency_s, 2),
+            "engine": out.result.engine, "attempts": out.attempts}
+
+
+# ---- visitor's result: download page (QR target), image, details, delete now ----
+# Every response: not cached, not indexed, no referrer leaks the link.
+PRIVATE = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer",
+           "X-Content-Type-Options": "nosniff"}
+PAGE_CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+
+
+@app.get("/r/{token}")
+def result_page(token: str):
+    """The page the QR code opens on the visitor's phone (uz/ru/en). 404 when expired or unknown;
+    the same page then says the link has expired."""
+    page = DIST / "download.html"
+    html = page.read_text(encoding="utf-8") if page.exists() else (
+        "<!doctype html><meta charset=utf-8><p>Download page not built: run <code>npm run build</code> in frontend/.")
+    status = 200 if storage().info(token) else 404
+    return HTMLResponse(html, status_code=status, headers=PRIVATE | {"Content-Security-Policy": PAGE_CSP})
+
+
+@app.get("/r/{token}/image")
+def result_image(token: str, download: bool = False):
+    found = storage().load(token)
+    if found is None:
+        raise HTTPException(404, "This link has expired or does not exist.", headers=PRIVATE)
+    data, mime = found
+    headers = dict(PRIVATE)
+    if download:
+        ext = {"image/png": "png", "image/webp": "webp"}.get(mime, "jpg")
+        headers["Content-Disposition"] = f'attachment; filename="try-on-{datetime.now():%Y-%m-%d}.{ext}"'
+    return Response(data, media_type=mime, headers=headers)
+
+
+@app.get("/api/results/{token}")
+def result_info(token: str) -> Response:
+    info = storage().info(token)
+    if info is None:
+        raise HTTPException(404, "expired", headers=PRIVATE)
+    body = json.dumps({"expires_at": info.expires_at.isoformat()})
+    return Response(body, media_type="application/json", headers=PRIVATE)
+
+
+@app.delete("/api/results/{token}")
+def result_delete(token: str) -> Response:
+    """The visitor's "Delete now": removes the image at once; the link stops working."""
+    storage().delete(token)
+    return Response(status_code=204, headers=PRIVATE)
+
+
+@app.get("/api/dev/test-photo/{name}")
+def dev_test_photo(name: str):
+    """Dev only, MockEngine only: a sample person photo for machines without a camera."""
+    if REAL or name not in {"man", "woman"}:
+        raise HTTPException(404)
+    f = path("samples/people") / f"{name}.jpg"
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, headers={"Cache-Control": "no-store"})

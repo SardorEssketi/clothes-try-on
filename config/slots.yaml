@@ -1,0 +1,83 @@
+# Outfit slots are data, not code.
+#   id           slot id; products reference it in their "category" field
+#   labels       UI label per language
+#   max_items    how many products of this slot one outfit may hold
+#   layer        layering order, low = closer to the body. Item images are sent
+#                to the engine in this order (after the person photo).
+#   worn         English phrase used in the prompt: where the item is worn
+#   conflicts    slots that cannot be combined with this one. Picking this slot
+#                removes items in conflicting slots (with an on-screen notice).
+#                Conflicts are symmetric; listing them on one side is enough.
+
+slots:
+  - id: bottom
+    labels: {uz: "Shim va yubka", ru: "Низ", en: "Bottoms"}
+    max_items: 1
+    layer: 10
+    worn: "on the lower body, from the waist down"
+    conflicts: [one_piece]
+
+  - id: top
+    labels: {uz: "Yuqori kiyim", ru: "Верх", en: "Tops"}
+    max_items: 1
+    layer: 20
+    worn: "on the upper body"
+    conflicts: [one_piece]
+
+  - id: one_piece
+    labels: {uz: "Platye va kombinezon", ru: "Платья и комбинезоны", en: "One-piece"}
+    max_items: 1
+    layer: 20
+    worn: "on the whole body, replacing both the top and the bottom"
+    conflicts: [top, bottom]
+
+  - id: shoes
+    labels: {uz: "Poyabzal", ru: "Обувь", en: "Shoes"}
+    max_items: 1
+    layer: 30
+    worn: "on the feet"
+    conflicts: []
+
+  - id: outerwear
+    labels: {uz: "Kurtka va palto", ru: "Верхняя одежда", en: "Outerwear"}
+    max_items: 1
+    layer: 40
+    worn: "as the outer layer, over the top or one-piece garment"
+    conflicts: []
+
+  - id: headwear
+    labels: {uz: "Bosh kiyim", ru: "Головные уборы", en: "Headwear"}
+    max_items: 1
+    layer: 50
+    worn: "on the head"
+    conflicts: []
+
+  - id: eyewear
+    labels: {uz: "Ko'zoynak", ru: "Очки", en: "Eyewear"}
+    max_items: 1
+    layer: 60
+    worn: "on the face, over the eyes"
+    conflicts: []
+
+  - id: accessories
+    labels: {uz: "Aksessuarlar", ru: "Аксессуары", en: "Accessories"}
+    max_items: 2
+    layer: 70
+    worn: "where this kind of accessory is normally worn"   # refined per subtype below
+    conflicts: []
+
+  - id: bag
+    labels: {uz: "Sumka", ru: "Сумки", en: "Bags"}
+    max_items: 1
+    layer: 80
+    worn: "carried in the hand or over the shoulder"
+    conflicts: []
+
+# Placement for subtypes whose position is more specific than the slot's.
+subtype_worn:
+  scarf: "around the neck"
+  belt: "around the waist"
+  watch: "on the left wrist"
+  bracelet: "on the wrist"
+  necklace: "around the neck"
+  tie: "around the neck, under the collar"

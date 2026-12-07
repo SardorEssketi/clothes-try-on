@@ -1,0 +1,153 @@
+# Try-On Kiosk settings. Secrets live in .env, never here.
+
+# Which engine the app uses. "mock" for all UI work and tests.
+# Real OpenAI calls happen only with an explicit --real flag:
+#   CLI smoke test: python -m cli.smoke_test --real
+#   kiosk server:   python -m cli.serve --real
+engine: mock
+
+# Active OpenAI profile. "final" is used only when explicitly requested.
+profile: test
+
+profiles:
+  test:
+    model: gpt-image-2          # deprecated by OpenAI, shutdown 2027-02-10
+    quality: low
+    size: 1024x1536             # portrait
+    input_fidelity: null        # docs: "For gpt-image-2, omit this parameter" (always high fidelity)
+    output_format: jpeg
+    output_compression: 90
+    max_items: 6
+    face_drift: measure         # face similarity logged to the CSV, never regenerates
+  final:
+    model: gpt-image-2
+    quality: medium
+    size: 1024x1536
+    input_fidelity: null        # gpt-image-2 always processes inputs at high fidelity
+    output_format: jpeg
+    output_compression: 92
+    max_items: 6
+    face_drift: regenerate      # below min_similarity: one regeneration, closer result kept
+
+# Sample packshots: one product alone on a plain white background, generated from text
+# (python -m cli.packshots). User decision 2026-12-04: use GPT Image 2.6 (same token prices as
+# gpt-image-2). Sunburst = "detailed visual work", Flare = "fast iteration"; same prices.
+# Not generated yet: run it when you decide to (it shows the estimate and asks for YES).
+packshot:
+  model: gpt-image-2.6-sunburst
+  quality: low
+  size: 1024x1536
+  output_format: jpeg
+  output_compression: 92
+  prompt_text_tokens: 150                 # estimate only; real usage goes to the CSV
+
+# Pricing used for the pre-run estimate (USD).
+# Source: developers.openai.com pricing page + image generation guide, read 2026-12-04.
+pricing:
+  # GPT Image 2.6 (model pages, read 2026-12-04): same token rates as gpt-image-2. The docs give
+  # no per-image price, so the estimate uses an ASSUMED output-token count per image, taken from
+  # 5 real gpt-image-2.6-sunburst packshots (664 output tokens each; gpt-image-2 used 158).
+  gpt-image-2.6-sunburst: &gpt26
+    text_input_per_1m: 5.00
+    image_input_per_1m: 8.00
+    image_output_per_1m: 30.00
+    assumed_output_tokens_per_image: {low: 664}   # measured on 5 real 2.6-sunburst packshots, 2026-12-04
+  gpt-image-2.6-flare: *gpt26
+  gpt-image-2:
+    text_input_per_1m: 5.00
+    image_input_per_1m: 8.00
+    image_output_per_1m: 30.00
+    # Per-image output price, "Historical output costs" table in the guide.
+    output_per_image:
+      low:    {1024x1024: 0.006, 1024x1536: 0.005, 1536x1024: 0.005}
+      medium: {1024x1024: 0.053, 1024x1536: 0.041, 1536x1024: 0.041}
+      high:   {1024x1024: 0.211, 1024x1536: 0.165, 1536x1024: 0.165}
+
+# Input-side estimate. The docs do not state image tokens per input image,
+# so this is an ASSUMPTION used only for the estimate; real usage is logged to CSV.
+estimate:
+  input_image_tokens_per_image: 1000
+  prompt_text_tokens: 400
+
+budget:
+  max_real_per_run: 5
+  max_real_per_day: 20
+  rate_limit_retry_wait_s: 20   # wait once, retry once, then stop and report
+  usage_csv: data/usage.csv
+  cache_dir: data/cache
+
+images:
+  person_long_side: 1024
+  item_long_side: 768
+
+quality:
+  face_drift:
+    # OpenCV Zoo YuNet (MIT) + SFace (Apache-2.0); user decision 2026-12-04. "none" = off.
+    # Behaviour per profile: see `face_drift` in each profile above.
+    checker: sface
+    detector_model: models/face/face_detection_yunet_2023mar.onnx
+    recognizer_model: models/face/face_recognition_sface_2021dec.onnx
+    # Cosine similarity, calibrated 2026-12-04 on the M1 smoke-test results (no API calls):
+    # same person photo->generated 0.51-0.89; different people <= 0.19. 0.40 catches "a different
+    # face"; it does NOT catch subtle drift (man/mixed scored 0.67). Recalibrate from the CSV.
+    min_similarity: 0.40
+
+generation:
+  timeout_s: 30                 # kiosk target (M5); revisit after M1 measurements
+
+openai:
+  # HTTP timeout for one edit call. Kept long so a paid call is not abandoned
+  # half-way during smoke tests; the kiosk's 30 s limit is applied in Milestone 5.
+  http_timeout_s: 180
+
+privacy:
+  purge_every_min: 10           # expired results / old cache / leftover captures are deleted this often (and at startup)
+  capture_max_age_min: 5        # a camera photo left behind by a crash is deleted after this
+
+storage:
+  mode: lan                     # lan now, cloud later
+  results_dir: data/results
+  link_ttl_hours: 24
+  port: 8000
+
+catalog:
+  adapter: sample
+  db_path: data/kiosk.sqlite
+  products_dir: samples/products          # original product images (as downloaded, provided or generated)
+  prepped_dir: data/products              # output of: python -m cli.prep_products (used by the UI and engine)
+
+# Product image prep (python -m cli.prep_products): trim the plain border, centre the item on a
+# white square with a margin, resize. Originals are never changed.
+product_prep:
+  size: 1024
+  margin: 0.08                            # share of the square left empty on each side
+  white_threshold: 245                    # 0-255; lighter pixels count as background when trimming
+  background_removal: none                # hook in app/imaging/product_prep.py; none chosen (user decision 2026-12-04)
+
+# Camera (defaults). The hidden settings screen (hold the top-left corner of the start screen for
+# 3 s) changes these on this machine; its choices are saved in data/kiosk_local.json and win.
+camera:
+  device_id: ""                 # browser camera id; empty = the default camera
+  device_label: ""              # camera name, used when the id changed (e.g. after a browser reset)
+  rotation: 0                   # 0 / 90 / 270: how far to turn the picture clockwise. A webcam mounted
+                                # sideways (long side vertical) needs 90 or 270.
+  mirror: true                  # mirror the live preview (like a mirror). The photo itself is never mirrored.
+                                # The camera is always asked for its highest resolution.
+
+# Framing check: which body points must be inside the photo depends on the outfit
+# (shoes -> feet, bottom / one_piece -> ankles, otherwise head to hips; the head always).
+framing:
+  margin: 0.02                  # points must be this far inside the photo edge (share of the photo size)
+  min_visibility: 0.3           # MediaPipe landmark visibility needed to count a point as seen (0-1)
+  hold_s: 0.8                   # framed this long -> the 3-2-1 starts by itself (0 = only the button)
+  debug_overlay: false          # draw landmarks and the failing rule on the camera (settings screen toggle)
+
+kiosk:
+  idle_reset_s: 60
+  default_language: uz
+  languages: [uz, ru, en]
+  currency: UZS
+  mock_delay_s: 4               # MockEngine pause, so the "generating" screen can be seen
+  countdown_s: 3                # camera 3-2-1
+  # Catalog tab order (layering order for the engine is in slots.yaml)
+  tab_order: [top, outerwear, bottom, one_piece, shoes, headwear, bag, eyewear, accessories]

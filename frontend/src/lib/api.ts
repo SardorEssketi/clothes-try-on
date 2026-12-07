@@ -1,0 +1,113 @@
+import type { Lang } from '@/i18n/strings'
+import type { CameraSettings } from '@/lib/camera'
+
+export type Section = 'men' | 'women' | 'unisex'
+
+export interface SlotConfig {
+  id: string
+  labels: Record<Lang, string>
+  max_items: number
+  layer: number
+  conflicts: string[]
+}
+
+export interface KioskConfig {
+  languages: Lang[]
+  default_language: Lang
+  idle_reset_s: number
+  countdown_s: number
+  camera: CameraSettings
+  framing: FramingSettings
+  /** Usual generation time in seconds (median of recent real runs), for the progress bar. */
+  expected_generation_s: number
+  engine: 'mock' | 'openai'
+  currency: string
+  max_items: number
+  slots: SlotConfig[]
+}
+
+/** Framing tolerances (config/settings.yaml `framing`); debug_overlay can be changed on the settings screen. */
+export interface FramingSettings {
+  margin: number
+  min_visibility: number
+  hold_s: number
+  debug_overlay: boolean
+}
+
+export interface Product {
+  id: string
+  name: Record<Lang, string>
+  category: string
+  subtype: string
+  section: Section
+  price: number
+  sizes: string[]
+  image_path: string
+  image_url: string
+}
+
+export interface Notice {
+  code: 'replaced_conflict' | 'replaced_same_slot' | 'slot_full' | 'outfit_full' | 'unknown_slot'
+  slot: string
+  removed: string[]
+}
+
+export interface GenerateResult {
+  token: string
+  url: string
+  image_url: string
+  expires_at: string
+  latency_s: number
+  engine: string
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) throw new ApiError(res.status, `${res.status} ${res.statusText}`)
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  health: () => fetch('/api/health').then(json<{ ok: boolean; engine: string; profile: string }>),
+  config: () => fetch('/api/config').then(json<KioskConfig>),
+  catalog: (section?: Section) =>
+    fetch(`/api/catalog${section ? `?section=${section}` : ''}`).then(
+      json<{ products: Product[]; slots_with_products: string[] }>,
+    ),
+  outfitAdd: (outfit: string[], product_id: string) =>
+    fetch('/api/outfit/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outfit, product_id }),
+    }).then(json<{ outfit: string[]; notices: Notice[] }>),
+  outfitRemove: (outfit: string[], product_id: string) =>
+    fetch('/api/outfit/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outfit, product_id }),
+    }).then(json<{ outfit: string[]; notices: Notice[] }>),
+  generate: (photo: Blob, outfit: string[]) => {
+    const form = new FormData()
+    form.append('photo', photo, 'capture.jpg')
+    form.append('outfit', JSON.stringify(outfit))
+    return fetch('/api/generate', { method: 'POST', body: form }).then(json<GenerateResult>)
+  },
+  saveLocal: (body: { camera: CameraSettings; framing: { debug_overlay: boolean } }) =>
+    fetch('/api/kiosk/local', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(json<{ camera: CameraSettings; framing: FramingSettings }>),
+  testPhoto: (name: 'man' | 'woman') =>
+    fetch(`/api/dev/test-photo/${name}`).then((r) => {
+      if (!r.ok) throw new ApiError(r.status, 'no test photo')
+      return r.blob()
+    }),
+}

@@ -1,0 +1,88 @@
+/*
+ * Try-On Kiosk theme: the ONE place for colour, radius, spacing and type tokens.
+ * Visual direction: "Atelier" - warm ivory paper, near-black ink, one terracotta
+ * accent, generous radius, large editorial type. Designed for a 1080x1920 portrait
+ * touchscreen viewed from ~60 cm.
+ *
+ * Every screen and every 21st/shadcn component must use these tokens (via the
+ * Tailwind classes they map to: bg-background, text-primary, rounded-lg, p-gap...).
+ */
+
+:root {
+  /* --- colour (oklch) --- */
+  --background: oklch(0.975 0.008 85);          /* ivory */
+  --foreground: oklch(0.2 0.01 60);             /* ink */
+  --card: oklch(0.995 0.004 85);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.2 0.01 60);                /* ink buttons */
+  --primary-foreground: oklch(0.98 0.006 85);
+  --secondary: oklch(0.93 0.012 80);            /* sand */
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.94 0.01 80);
+  --muted-foreground: oklch(0.47 0.015 60);
+  --accent: oklch(0.62 0.14 40);                /* terracotta */
+  --accent-foreground: oklch(0.99 0.005 85);
+  --destructive: oklch(0.55 0.2 27);
+  --border: oklch(0.88 0.012 80);
+  --input: var(--border);
+  --ring: oklch(0.62 0.14 40);
+  --chart-1: oklch(0.62 0.14 40);
+  --chart-2: oklch(0.47 0.015 60);
+  --chart-3: oklch(0.7 0.05 80);
+  --chart-4: oklch(0.35 0.02 60);
+  --chart-5: oklch(0.82 0.03 80);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* --- shape --- */
+  --radius: 1.5rem;                              /* 24px at 16px root; scales with root */
+
+  /* --- kiosk sizing --- */
+  --touch-min: 64px;                             /* minimum touch target, never smaller */
+  --touch-lg: 96px;                              /* primary actions */
+  --kiosk-w: 1080px;
+  --kiosk-h: 1920px;
+
+  /* --- motion --- */
+  --motion-fast: 150ms;
+  --motion-slow: 400ms;
+
+  /* --- camera overlay --- */
+  --overlay-guide: oklch(0.98 0.006 85 / 0.9);   /* body outline on the live camera */
+  --overlay-scrim: oklch(0.2 0.01 60 / 0.55);    /* dims the camera outside the outline */
+}
+
+@theme inline {
+  /* spacing rhythm (Tailwind: p-gap, gap-gap-lg ...) */
+  --spacing-gap-sm: 16px;
+  --spacing-gap: 24px;
+  --spacing-gap-lg: 40px;
+  --spacing-gap-xl: 64px;
+  --spacing-touch: var(--touch-min);
+  --spacing-touch-lg: var(--touch-lg);
+
+  /* type scale: nothing below 24px on the kiosk (Tailwind: text-body, text-title ...) */
+  --text-caption: 24px;
+  --text-caption--line-height: 1.35;
+  --text-body: 30px;
+  --text-body--line-height: 1.4;
+  --text-lead: 38px;
+  --text-lead--line-height: 1.3;
+  --text-title: 56px;
+  --text-title--line-height: 1.1;
+  --text-display: 96px;
+  --text-display--line-height: 1;
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-heading: 'Geist Variable', system-ui, sans-serif;
+}

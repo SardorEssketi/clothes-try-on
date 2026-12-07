@@ -1,0 +1,13 @@
+# Milestone 1 smoke test: 2 people x 2 outfits = 4 generations.
+# Person photos live in samples/people/ (git-ignored).
+people:
+  - id: man
+    photo: samples/people/man.jpg
+    outfits:
+      simple: [top_men_1, bottom_men_1]
+      mixed:  [outerwear_men_1, shoes_men_1, headwear_men_1, accessories_men_1]
+  - id: woman
+    photo: samples/people/woman.jpg
+    outfits:
+      simple: [top_women_1, bottom_women_1]
+      mixed:  [one_piece_women_1, shoes_women_1, headwear_women_1, accessories_women_1]
