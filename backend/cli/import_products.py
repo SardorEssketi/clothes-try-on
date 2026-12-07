@@ -3,7 +3,8 @@ with the cleaned-up photos from this PC, uploaded to Vercel Blob.
 
 Run on the kiosk PC (from backend/), after Blob and Neon are connected to the Vercel project:
 
-    vercel env pull ..\\.env.vercel --environment=production      # once, from the project root (linked)
+    vercel link --project clothes-try-on                          # once, from the project root
+    vercel env pull .env.vercel --environment=production          # from the project root
     .\\.venv\\Scripts\\python -m cli.import_products --dry-run      # shows what it would do
     .\\.venv\\Scripts\\python -m cli.import_products                # imports
 

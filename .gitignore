@@ -45,3 +45,4 @@ frontend/public/mediapipe/wasm/
 
 # Face models for the drift check (python -m cli.fetch_face_models)
 models/
+.vercel/

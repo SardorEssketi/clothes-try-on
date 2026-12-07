@@ -252,9 +252,10 @@ Everything here is for the hosted site only. The PC kiosk works as before: catal
 3. Deployments -> Redeploy, so both take effect.
 
 **Import the sample products (once, on this PC).** Until then the hosted catalog is empty. From the
-project root (already linked with `vercel link`), then from `backend\`:
+project root:
 
 ```
+vercel link --project clothes-try-on
 vercel env pull .env.vercel --environment=production
 cd backend
 .\.venv\Scripts\python -m cli.import_products --dry-run
