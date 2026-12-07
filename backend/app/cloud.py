@@ -24,6 +24,12 @@ def database_url() -> str:
     """Postgres connection string. Neon from the Vercel Marketplace sets DATABASE_URL (and POSTGRES_URL)."""
     url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
     if not url:
+        # The Neon integration can add a prefix to its variable names (e.g. STORAGE_DATABASE_URL).
+        for name in sorted(os.environ):
+            if name.endswith(("_DATABASE_URL", "_POSTGRES_URL")) and os.environ[name]:
+                url = os.environ[name]
+                break
+    if not url:
         raise RuntimeError("Hosted mode needs a Postgres database: set DATABASE_URL (add Neon in Vercel > Storage)")
     return url
 

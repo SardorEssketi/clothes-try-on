@@ -196,3 +196,15 @@ def test_public_base_url_falls_back_to_vercel_domain(monkeypatch):
     monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
     monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "try-on.vercel.app")
     assert public_base_url() == "https://try-on.vercel.app"
+
+
+def test_health_reports_database(hosted):
+    assert hosted.get("/api/health").json()["database"] == "ok"
+
+
+def test_prefixed_neon_variable_is_found(monkeypatch):
+    from app.cloud import database_url
+    for k in ("DATABASE_URL", "POSTGRES_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("STORAGE_DATABASE_URL", "postgresql://u@h/db")
+    assert database_url() == "postgresql://u@h/db"

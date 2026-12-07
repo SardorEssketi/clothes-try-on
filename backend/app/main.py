@@ -112,7 +112,23 @@ def max_items() -> int:
 @app.get("/api/health")
 def health() -> dict:
     s = settings()
-    return {"ok": True, "engine": "openai" if REAL else "mock", "profile": s["profile"], "hosted": CLOUD}
+    out = {"ok": True, "engine": "openai" if REAL else "mock", "profile": s["profile"], "hosted": CLOUD}
+    if CLOUD:
+        out["database"] = _database_status()
+    return out
+
+
+def _database_status() -> str:
+    """Hosted: "ok", or what is wrong, without the connection string or any secret."""
+    from app.db import get_db
+    try:
+        with get_db().connect() as c:
+            c.execute("SELECT 1")
+        return "ok"
+    except RuntimeError as e:                 # no DATABASE_URL: the message says what to set
+        return f"missing: {e}"
+    except Exception as e:
+        return f"error: {type(e).__name__}"
 
 
 def _tab_position(slot) -> tuple[int, int]:
