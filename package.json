@@ -1,0 +1,10 @@
+{
+  "name": "clothes-try-on-functions",
+  "private": true,
+  "description": "Node.js function next to the Python API on Vercel: api/blob-upload.js (Vercel Blob client-upload tokens for the admin panel). The kiosk UI has its own package.json in frontend/.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@vercel/blob": "2.9.0"
+  }
+}

@@ -171,6 +171,11 @@ def kiosk_config(request: Request) -> dict:
     }
 
 
+from app.admin import router as admin_router  # noqa: E402  (hosted only; 404 on the PC)
+
+app.include_router(admin_router)
+
+
 @app.put("/api/kiosk/local")
 def kiosk_local(body: KioskLocal, request: Request) -> dict:
     """Saved from the hidden settings screen. Only the kiosk machine itself may change it: with

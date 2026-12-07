@@ -1,0 +1,14 @@
+/* Admin panel: the kiosk's theme (colours, radius, font), but a normal scrolling page with
+   normal text sizes, for a laptop or a phone. */
+@import "../index.css";
+
+body.admin {
+  overflow: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+}
+body.admin #root {
+  height: auto;
+  min-height: 100%;
+}
