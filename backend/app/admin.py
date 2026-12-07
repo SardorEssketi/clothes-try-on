@@ -355,3 +355,96 @@ def delete_product(product_id: str) -> dict:
         raise HTTPException(404, "unknown product")
     delete_files([row["photo_url"], row["original_photo_url"]])
     return {"ok": True, "deleted": product_id}
+
+
+# ---- ads playlist ----
+
+def _ads():
+    from app.ads import Ads
+    return Ads(get_db())
+
+
+def _check_screens(screens: list[str] | None) -> list[str]:
+    """Screen codes from KIOSK_DEVICES; empty = every screen."""
+    chosen = sorted(set(screens or []))
+    unknown = set(chosen) - set(device_keys())
+    if unknown:
+        raise HTTPException(422, f"unknown screens: {unknown and sorted(unknown)}")
+    return chosen
+
+
+def _check_duration(type_: str, duration_s: float | None) -> float | None:
+    from app.ads import DEFAULT_IMAGE_S, MAX_IMAGE_S, MIN_IMAGE_S
+    if type_ == "video":
+        return None                                   # videos play to the end
+    d = DEFAULT_IMAGE_S if duration_s is None else float(duration_s)
+    if not MIN_IMAGE_S <= d <= MAX_IMAGE_S:
+        raise HTTPException(422, f"image duration must be {MIN_IMAGE_S:g} to {MAX_IMAGE_S:g} seconds")
+    return d
+
+
+class AdIn(BaseModel):
+    type: str
+    file_url: str
+    duration_s: float | None = None
+    screens: list[str] = []
+
+    @field_validator("type")
+    @classmethod
+    def _type(cls, v):
+        if v not in ("video", "image"):
+            raise ValueError("type must be video or image")
+        return v
+
+    @field_validator("file_url")
+    @classmethod
+    def _blob(cls, v):
+        if not is_blob_url(v):
+            raise ValueError("must be a Vercel Blob URL")
+        return v
+
+
+class AdPatch(BaseModel):
+    duration_s: float | None = None
+    screens: list[str] | None = None
+
+
+class AdOrder(BaseModel):
+    ids: list[str] = Field(max_length=500)
+
+
+@router.get("/ads", dependencies=[Depends(require_admin)])
+def list_ads() -> dict:
+    return {"ads": _ads().list()}
+
+
+@router.post("/ads", dependencies=[Depends(require_admin)])
+def create_ad(body: AdIn) -> dict:
+    return _ads().create(body.type, body.file_url, _check_duration(body.type, body.duration_s), _check_screens(body.screens))
+
+
+@router.patch("/ads/{ad_id}", dependencies=[Depends(require_admin)])
+def update_ad(ad_id: str, body: AdPatch) -> dict:
+    ads = _ads()
+    ad = ads.get(ad_id)
+    if ad is None:
+        raise HTTPException(404, "unknown ad")
+    sent = body.model_dump(exclude_unset=True)
+    duration = _check_duration(ad["type"], body.duration_s) if "duration_s" in sent else None
+    screens = _check_screens(body.screens) if "screens" in sent else None
+    return ads.update(ad_id, duration, screens, set_duration="duration_s" in sent and ad["type"] == "image",
+                      set_screens="screens" in sent)
+
+
+@router.put("/ads/order", dependencies=[Depends(require_admin)])
+def reorder_ads(body: AdOrder) -> dict:
+    return {"ads": _ads().reorder(body.ids)}
+
+
+@router.delete("/ads/{ad_id}", dependencies=[Depends(require_admin)])
+def delete_ad(ad_id: str) -> dict:
+    row = _ads().delete(ad_id)
+    if row is None:
+        raise HTTPException(404, "unknown ad")
+    delete_files([row["file_url"]])
+    return {"ok": True, "deleted": ad_id}

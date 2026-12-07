@@ -258,3 +258,89 @@ def test_node_upload_function_refuses(monkeypatch):
     assert run_node(s, "products/x.jpg", password="another password!")["status"] == 401
     assert run_node(s, "secrets/x.jpg")["status"] == 400                          # wrong folder
     assert run_node(s, "products/../x.jpg")["status"] == 400
+
+
+# ---- ads ----
+
+VIDEO = "https://s1.public.blob.vercel-storage.com/ads/spring-x1.mp4"
+IMAGE = "https://s1.public.blob.vercel-storage.com/ads/sale-x1.jpg"
+LOBBY = {"X-Kiosk-Device": "lobby", "X-Kiosk-Key": "secret-1"}
+STORE2 = {"X-Kiosk-Device": "store2", "X-Kiosk-Key": "secret-2"}
+
+
+def add_ad(api, **kw):
+    r = api.post("/api/admin/ads", json={"type": "image", "file_url": IMAGE} | kw, headers=H)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_ads_need_a_session(api):
+    for method, url in [("get", "/api/admin/ads"), ("post", "/api/admin/ads"), ("patch", "/api/admin/ads/x"),
+                        ("put", "/api/admin/ads/order"), ("delete", "/api/admin/ads/x")]:
+        assert getattr(api, method)(url, headers=H).status_code == 401, url
+
+
+def test_ad_create_defaults_and_validation(api):
+    signed_in(api)
+    img = add_ad(api)
+    vid = add_ad(api, type="video", file_url=VIDEO, duration_s=99)
+    assert img["duration_s"] == 8 and img["screens"] == [] and img["position"] == 0
+    assert vid["duration_s"] is None and vid["position"] == 1          # videos play to the end
+    for bad in ({"type": "gif"}, {"file_url": "https://evil.com/a.jpg"}, {"duration_s": 1},
+                {"duration_s": 301}, {"screens": ["nope"]}):
+        assert api.post("/api/admin/ads", json={"type": "image", "file_url": IMAGE} | bad, headers=H).status_code == 422, bad
+
+
+def test_ad_edit_duration_and_screens(api):
+    signed_in(api)
+    img = add_ad(api)
+    vid = add_ad(api, type="video", file_url=VIDEO)
+    r = api.patch(f"/api/admin/ads/{img['id']}", json={"duration_s": 12.5, "screens": ["store2", "lobby", "lobby"]}, headers=H)
+    assert r.json()["duration_s"] == 12.5 and r.json()["screens"] == ["lobby", "store2"]
+    assert api.patch(f"/api/admin/ads/{img['id']}", json={"screens": []}, headers=H).json()["screens"] == []
+    assert api.patch(f"/api/admin/ads/{vid['id']}", json={"duration_s": 5}, headers=H).json()["duration_s"] is None
+    assert api.patch(f"/api/admin/ads/{img['id']}", json={"duration_s": 0.5}, headers=H).status_code == 422
+    assert api.patch("/api/admin/ads/none", json={"duration_s": 5}, headers=H).status_code == 404
+
+
+def test_ad_reorder(api):
+    signed_in(api)
+    a, b, c = (add_ad(api)["id"] for _ in range(3))
+    r = api.put("/api/admin/ads/order", json={"ids": [c, a, "ghost"]}, headers=H)
+    assert [x["id"] for x in r.json()["ads"]] == [c, a, b]
+    assert [x["position"] for x in api.get("/api/admin/ads", headers=H).json()["ads"]] == [0, 1, 2]
+
+
+def test_ad_delete_removes_file(api, deleted):
+    signed_in(api)
+    ad = add_ad(api, type="video", file_url=VIDEO)
+    assert api.delete(f"/api/admin/ads/{ad['id']}", headers=H).status_code == 200
+    assert deleted == [VIDEO] and api.get("/api/admin/ads", headers=H).json()["ads"] == []
+    assert api.delete(f"/api/admin/ads/{ad['id']}", headers=H).status_code == 404
+
+
+def test_each_screen_gets_its_own_playlist(api):
+    signed_in(api)
+    everywhere = add_ad(api)
+    lobby_only = add_ad(api, type="video", file_url=VIDEO, screens=["lobby"])
+    assert api.get("/api/playlist").status_code == 401                       # no screen key
+    lobby = api.get("/api/playlist", headers=LOBBY).json()
+    other = api.get("/api/playlist", headers=STORE2).json()
+    assert [i["id"] for i in lobby["items"]] == [everywhere["id"], lobby_only["id"]]
+    assert [i["id"] for i in other["items"]] == [everywhere["id"]]
+    assert lobby["items"][1] == {"id": lobby_only["id"], "type": "video", "url": VIDEO, "duration_s": None}
+
+
+def test_playlist_does_not_exist_on_the_pc(monkeypatch):
+    monkeypatch.setattr(main, "CLOUD", False)
+    assert TestClient(main.app).get("/api/playlist", headers=LOBBY).status_code == 404
+
+
+def test_parallel_ad_creates_get_distinct_positions(api, any_db):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.ads import Ads
+    ads = Ads(any_db)
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda i: ads.create("image", IMAGE, 8, None), range(6)))
+    assert sorted(a["position"] for a in ads.list()) == list(range(6))

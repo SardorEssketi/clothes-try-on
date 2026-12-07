@@ -41,10 +41,13 @@ class Conn:
         self.execute(sql)
 
     def lock(self, key: int) -> None:
-        """Serialise a check-then-insert across concurrent requests (Postgres; SQLite has one
-        writer and the kiosk already runs one generation at a time)."""
+        """Serialise a check-then-insert across concurrent requests. Postgres: an advisory lock
+        held until the transaction ends. SQLite: take the database write lock now (BEGIN
+        IMMEDIATE) instead of at the first write, so a read-then-write cannot interleave."""
         if self.pg:
             self.raw.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+        elif not self.raw.in_transaction:
+            self.raw.execute("BEGIN IMMEDIATE")
 
 
 class Database:

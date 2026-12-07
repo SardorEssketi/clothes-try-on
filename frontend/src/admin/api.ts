@@ -95,3 +95,23 @@ export async function uploadFile(
   })
   return blob.url
 }
+
+export type Ad = {
+  id: string
+  type: 'video' | 'image'
+  file_url: string
+  /** Images only; videos play to the end. */
+  duration_s: number | null
+  position: number
+  /** Screen codes; empty = every screen. */
+  screens: string[]
+  created_at: string
+}
+
+export const ads = {
+  list: () => call<{ ads: Ad[] }>('GET', '/api/admin/ads'),
+  create: (a: { type: Ad['type']; file_url: string; duration_s?: number | null; screens: string[] }) => call<Ad>('POST', '/api/admin/ads', a),
+  update: (id: string, a: { duration_s?: number; screens?: string[] }) => call<Ad>('PATCH', `/api/admin/ads/${encodeURIComponent(id)}`, a),
+  reorder: (ids: string[]) => call<{ ads: Ad[] }>('PUT', '/api/admin/ads/order', { ids }),
+  remove: (id: string) => call<{ ok: true }>('DELETE', `/api/admin/ads/${encodeURIComponent(id)}`),
+}

@@ -171,6 +171,20 @@ def kiosk_config(request: Request) -> dict:
     }
 
 
+@app.get("/api/playlist")
+def playlist(request: Request) -> dict:
+    """Hosted: the ads this screen plays while nobody is using it, in order. The kiosk fetches it
+    with its settings and products about once a minute. On the PC there are no ads (404)."""
+    if not CLOUD:
+        raise HTTPException(404, "Not Found")
+    from app.ads import Ads
+    from app.db import get_db
+    screen = require_device(request)
+    items = [{"id": a["id"], "type": a["type"], "url": a["file_url"], "duration_s": a["duration_s"]}
+             for a in Ads(get_db()).for_screen(screen)]
+    return {"screen": screen, "items": items}
+
+
 from app.admin import router as admin_router  # noqa: E402  (hosted only; 404 on the PC)
 
 app.include_router(admin_router)
