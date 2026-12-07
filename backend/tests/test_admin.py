@@ -344,3 +344,22 @@ def test_parallel_ad_creates_get_distinct_positions(api, any_db):
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda i: ads.create("image", IMAGE, 8, None), range(6)))
     assert sorted(a["position"] for a in ads.list()) == list(range(6))
+
+
+def test_vercel_page_policies():
+    """The hosted pages' headers: the kiosk may connect only to itself and Blob (this also stops
+    MediaPipe's usage logging); the admin page is never framed or cached; the Python function
+    does not ship the Node upload function or node_modules."""
+    import json
+    from pathlib import Path
+    cfg = json.loads((Path(__file__).resolve().parents[2] / "vercel.json").read_text(encoding="utf-8"))
+    heads = {h["source"]: {x["key"]: x["value"] for x in h["headers"]} for h in cfg["headers"]}
+    for src in ("/", "/index.html"):
+        csp = heads[src]["Content-Security-Policy"]
+        assert csp.startswith("connect-src 'self'") and "https://*.public.blob.vercel-storage.com" in csp
+        assert "googleapis" not in csp and "*" not in csp.replace("https://*.public", "")
+    for src in ("/admin", "/admin.html"):
+        assert heads[src]["X-Frame-Options"] == "DENY" and heads[src]["Cache-Control"] == "no-store"
+    assert {"source": "/admin", "destination": "/admin.html"} in cfg["rewrites"]
+    excluded = cfg["functions"]["api/index.py"]["excludeFiles"]
+    assert "node_modules/**" in excluded and "api/blob-upload.js" in excluded
